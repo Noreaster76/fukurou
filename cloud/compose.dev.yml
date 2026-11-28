@@ -1,0 +1,16 @@
+# Local development database for the cloud app (not used in production).
+#   docker compose -f compose.dev.yml up -d
+services:
+  postgres:
+    image: postgres:17
+    container_name: fukurou-cloud-db
+    environment:
+      POSTGRES_USER: fukurou
+      POSTGRES_PASSWORD: fukurou-dev-only
+      POSTGRES_DB: fukurou
+    ports:
+      - "127.0.0.1:5433:5432"   # localhost only; 5433 avoids clashing with any local Postgres
+    volumes:
+      - fukurou-cloud-db:/var/lib/postgresql/data
+volumes:
+  fukurou-cloud-db:

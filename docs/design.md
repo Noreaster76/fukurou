@@ -313,7 +313,8 @@ rather than a boolean where "when" is useful (`deactivated_at` instead of
 sorts by `last_active_at`.
 
 ```
-user(id, email, name, role[admin|viewer], created_at, last_active_at, deactivated_at)
+app_user(id, email, name, role[admin|viewer], invited_by_user_id, created_at,
+         first_signed_in_at, last_active_at, deactivated_at)   -- "user" is reserved in Postgres
 alert_pref(user_id, camera_id, push_enabled_at, email_enabled_at, last_alert_at, pending_count)
 push_subscription(id, user_id, endpoint, keys, created_at)
 camera(id, name, slug, public_live_enabled_at, timezone)

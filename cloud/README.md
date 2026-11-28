@@ -1,0 +1,51 @@
+# fukurou cloud app
+
+The web portal: sign-in, admin pages, the visit list, sharing, alerts, and the
+device API the Pi's relay talks to. Design: [`../docs/design.md`](../docs/design.md).
+
+- **Server:** Rust — [Axum](https://docs.rs/axum) for HTTP, [sqlx](https://docs.rs/sqlx)
+  for Postgres, migrations in `migrations/` (applied automatically at startup).
+- **Front end:** SvelteKit (TypeScript) in `web/`, built to static files that
+  the Rust server serves. Single-page app; the server returns `index.html` for
+  any non-API path.
+
+## Develop
+
+Prerequisites: Rust (`rustup`), Node 24+, Docker.
+
+```sh
+cd cloud
+cp .env.example .env                          # local settings
+docker compose -f compose.dev.yml up -d       # Postgres on localhost:5433
+(cd web && npm install && npm run build)      # front end -> web/build
+cargo run                                     # http://localhost:3000
+```
+
+For front-end work with hot reload, run `npm run dev` in `web/` as well and
+open http://localhost:5173 — it forwards `/api` and `/healthz` to the Rust
+server on :3000.
+
+## Test
+
+```sh
+cd cloud
+set -a; . ./.env; set +a
+cargo test                      # Rust: each test gets its own throwaway database
+cd web
+npm run check                   # TypeScript / Svelte type check
+npm run test:e2e                # Playwright: real browser (desktop + phone)
+                                # against the built app + Rust server
+```
+
+Playwright needs its browser once: `npx playwright install chromium`.
+
+## Production image
+
+```sh
+docker build -t fukurou-cloud cloud/
+```
+
+Three stages: build the front end, build the Rust binary, copy both into a
+slim Debian image that runs as an unprivileged user. Configuration comes from
+environment variables (see `src/config.rs`): `DATABASE_URL`, `PORT`,
+`APP_ENV=production` (enables HSTS), `WEB_DIR`.
