@@ -86,8 +86,10 @@ pings fail, so the Pi answers those pings. Before this, the Deco's firmware
 update and the Parental Controls experiment each left the camera hung until
 power-cycled — likely the same "no internet → deaf" behavior.
 
-Camera config notes: the Wi-Fi interface uses DHCP (the gateway setting still
-sticks); the unused wired interface has its own static address on the same
+Camera config notes: DHCP is now **off** on all of the camera's interfaces
+(`NetWork.NetDHCP`, 2026-11-28) — with it on, each boot reset the gateway and
+DNS to the router's; its static Wi-Fi config (address matching the Deco
+reservation) is what it uses; the unused wired interface has its own static address on the same
 subnet, which the camera also answers on (the old "two leases" mystery). DVRIP config writes that return `Ret=603` need a camera
 restart, and this camera's soft restarts tend to hang — expect to power-cycle.
 

@@ -58,9 +58,9 @@ The camera is cheap Xiongmai firmware that phones home (XMeye cloud,
 `secu100.net`), so it is cut off from the internet without any router
 features:
 
-- **On the camera** (set over DVRIP with `tools/dvrip.py`): default gateway,
-  DNS and NTP all point at the Pi, and the XMeye cloud connection
-  (`NetWork.Nat`) is disabled.
+- **On the camera** (set over DVRIP with `tools/dvrip.py`): DHCP off (a static
+  address matching the router's reservation), default gateway, DNS and NTP all
+  pointing at the Pi, and the XMeye cloud connection (`NetWork.Nat`) disabled.
 - **On the Pi** (`sudo host/install.sh`): nftables drops everything the camera
   sends off the LAN, logging a sample (`journalctl -k | grep
   fukurou-camera-egress`); ICMP redirects are off so the camera is never told
