@@ -1,0 +1,57 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// Passkeys, exercised for real: Chromium's DevTools protocol attaches a
+// virtual authenticator (like a built-in Touch ID that always says yes).
+async function addVirtualAuthenticator(page: Page) {
+	const cdp = await page.context().newCDPSession(page);
+	await cdp.send('WebAuthn.enable');
+	await cdp.send('WebAuthn.addVirtualAuthenticator', {
+		options: {
+			protocol: 'ctap2',
+			transport: 'internal',
+			hasResidentKey: true,
+			hasUserVerification: true,
+			isUserVerified: true,
+			automaticPresenceSimulation: true
+		}
+	});
+}
+
+test('an admin enrolls a passkey, then steps up with it in a new session', async ({ page }, testInfo) => {
+	const admin = `e2e-passkey-${testInfo.project.name}@example.com`;
+	await addVirtualAuthenticator(page);
+	await page.goto(`/api/auth/dev-login?email=${admin}`);
+
+	const status = page.getByTestId('step-up-status');
+	await expect(status).toHaveText('Admin actions need a passkey. Add one to continue.');
+
+	// Enroll: counts as a step-up.
+	await page.getByLabel('Add a passkey').fill('Test key');
+	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(page.getByTestId('security-note')).toHaveText('Passkey added.');
+	await expect(page.getByTestId('passkey-list')).toContainText('Test key');
+	await expect(status).toContainText('Admin actions unlocked until');
+
+	// A fresh session starts locked…
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await page.goto(`/api/auth/dev-login?email=${admin}`);
+	await expect(status).toContainText('Admin actions are locked');
+
+	// …and the passkey unlocks it.
+	await page.getByRole('button', { name: 'Verify with passkey' }).click();
+	await expect(page.getByTestId('security-note')).toHaveText('Verified.');
+	await expect(status).toContainText('Admin actions unlocked until');
+	await expect(page.getByTestId('passkey-list')).toContainText('last used');
+
+	// Removing it (allowed while unlocked) returns to "add one".
+	await page.getByRole('button', { name: 'Remove' }).click();
+	await expect(page.getByTestId('security-note')).toHaveText('Passkey removed.');
+	await expect(page.getByTestId('passkey-list')).toHaveCount(0);
+});
+
+test('signed-out visitors see no admin panels', async ({ page }) => {
+	// (A viewer-role check comes with the invite pages, which can create one.)
+	await page.goto('/');
+	await expect(page.getByTestId('step-up-status')).toHaveCount(0);
+	await expect(page.getByTestId('email-status')).toHaveCount(0);
+});
