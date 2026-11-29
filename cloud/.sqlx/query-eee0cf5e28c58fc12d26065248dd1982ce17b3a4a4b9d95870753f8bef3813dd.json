@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE passkey SET last_used_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),\n                   passkey = COALESCE(?, passkey) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "eee0cf5e28c58fc12d26065248dd1982ce17b3a4a4b9d95870753f8bef3813dd"
+}

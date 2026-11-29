@@ -10,6 +10,7 @@ mod config;
 mod crypto;
 mod email;
 mod email_login;
+mod passkeys;
 mod rate_limit;
 mod routes;
 mod session_store;

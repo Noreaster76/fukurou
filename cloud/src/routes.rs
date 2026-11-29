@@ -33,7 +33,7 @@ use crate::{
     config::{Config, EmailBackend},
     crypto::Keys,
     email::{Gmail, Mailer},
-    email_login,
+    email_login, passkeys,
     rate_limit::RateLimiter,
     session_store::SqliteSessionStore,
 };
@@ -128,7 +128,13 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/admin/email", get(email_login::admin_status))
         .route("/admin/email/test", post(email_login::admin_test))
         .route("/admin/gmail/connect", get(auth::gmail_connect))
-        .route("/admin/gmail/disconnect", post(email_login::admin_disconnect_gmail));
+        .route("/admin/gmail/disconnect", post(email_login::admin_disconnect_gmail))
+        .route("/admin/passkeys", get(passkeys::list))
+        .route("/admin/passkeys/{id}", axum::routing::delete(passkeys::delete))
+        .route("/admin/passkeys/register/start", post(passkeys::register_start))
+        .route("/admin/passkeys/register/finish", post(passkeys::register_finish))
+        .route("/admin/step-up/start", post(passkeys::step_up_start))
+        .route("/admin/step-up/finish", post(passkeys::step_up_finish));
     if state.dev_login {
         tracing::warn!("DEV_LOGIN is on: /api/auth/dev-login signs anyone in by email");
         api = api
@@ -557,5 +563,69 @@ mod tests {
         let res = get(&app_with(db, &config), "/api/dev/outbox", None).await;
         assert_eq!(res.status, StatusCode::NOT_FOUND);
         assert_eq!(res.body, r#"{"error":"not found"}"#);
+    }
+
+
+    // --- Passkeys and step-up ---------------------------------------------
+
+    #[sqlx::test]
+    async fn passkey_endpoints_are_admin_only(db: SqlitePool) {
+        let app = app(db.clone());
+        assert_eq!(get(&app, "/api/admin/passkeys", None).await.status, StatusCode::UNAUTHORIZED);
+        let viewer = signed_in(&app, &db, "viewer@example.com", "viewer").await;
+        assert_eq!(get(&app, "/api/admin/passkeys", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        for path in ["/api/admin/passkeys/register/start", "/api/admin/step-up/start"] {
+            assert_eq!(post_json(&app, path, json!({}), Some(&viewer)).await.status, StatusCode::FORBIDDEN, "{path}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn new_admin_has_no_passkeys_and_must_enroll(db: SqlitePool) {
+        let app = app(db.clone());
+        let admin = signed_in(&app, &db, "admin@example.com", "admin").await;
+        let res = get(&app, "/api/admin/passkeys", Some(&admin)).await;
+        assert_eq!(res.body, r#"{"passkeys":[],"step_up_until":null}"#);
+        // No passkey to check yet → "enroll".
+        let res = post_json(&app, "/api/admin/step-up/start", json!({}), Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::CONFLICT);
+        assert!(res.body.contains(r#""step_up":"enroll""#), "{}", res.body);
+        // Step-up-protected actions say the same.
+        let res = send(
+            &app,
+            Request::delete("/api/admin/passkeys/1").header(header::ORIGIN, ORIGIN).header(header::COOKIE, &admin).body(Body::empty()).unwrap(),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        assert!(res.body.contains(r#""step_up":"enroll""#), "{}", res.body);
+    }
+
+    #[sqlx::test]
+    async fn first_passkey_enrollment_starts_with_a_webauthn_challenge(db: SqlitePool) {
+        let app = app(db.clone());
+        let admin = signed_in(&app, &db, "admin@example.com", "admin").await;
+        let res = post_json(&app, "/api/admin/passkeys/register/start", json!({}), Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        let options: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        let pk = &options["publicKey"];
+        assert_eq!(pk["rp"]["id"], "localhost");
+        assert_eq!(pk["user"]["name"], "admin@example.com");
+        assert!(pk["challenge"].as_str().is_some_and(|c| c.len() >= 32));
+        // Finishing with garbage fails cleanly (400, not 500).
+        let res = post_json(&app, "/api/admin/passkeys/register/finish", json!({ "credential": {} }), Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "malformed credential JSON is rejected: {}", res.body);
+    }
+
+    #[sqlx::test]
+    async fn adding_a_second_passkey_needs_a_step_up(db: SqlitePool) {
+        let app = app(db.clone());
+        let admin = signed_in(&app, &db, "admin@example.com", "admin").await;
+        // Pretend one passkey is already enrolled.
+        sqlx::query("INSERT INTO passkey (user_id, credential_id, passkey, name) VALUES (1, 'x', '{}', 'Phone')")
+            .execute(&db)
+            .await
+            .unwrap();
+        let res = post_json(&app, "/api/admin/passkeys/register/start", json!({}), Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        assert!(res.body.contains(r#""step_up":"verify""#), "{}", res.body);
     }
 }
