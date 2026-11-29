@@ -5,7 +5,9 @@ import { expect, test } from '@playwright/test';
 // database (the device API's own tests cover uploads). Each browser project
 // uses its own camera so parallel runs don't collide.
 const DB = '../data/e2e.db';
-const sql = (statement: string) => execFileSync('sqlite3', [DB, statement]);
+// .timeout: wait (up to 5 s) if the server or the other project is writing,
+// instead of failing at once with "database is locked".
+const sql = (statement: string) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', DB, statement]);
 
 test('signed-in people see visits, newest first', async ({ page }, testInfo) => {
 	const slug = `e2e-${testInfo.project.name}`;
