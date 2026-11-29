@@ -1,3 +1,5 @@
+import { createPasskey, usePasskey } from './webauthn.js';
+
 // Small typed wrapper around the Rust server's JSON API. Requests are
 // same-origin, so the session cookie rides along automatically and the
 // browser adds the Origin header the server's cross-site guard checks.
@@ -70,4 +72,51 @@ export const connectGmailUrl = '/api/admin/gmail/connect';
 export async function disconnectGmail(): Promise<string | null> {
 	const res = await postJson<{ error?: string }>('/api/admin/gmail/disconnect', {});
 	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
+}
+
+// --- Passkeys and step-up ----------------------------------------------------
+
+export type PasskeyInfo = { id: number; name: string; created_at: string; last_used_at: string | null };
+export type PasskeyStatus = { passkeys: PasskeyInfo[]; step_up_until: number | null };
+
+export async function getPasskeys(): Promise<PasskeyStatus> {
+	const res = await fetch('/api/admin/passkeys');
+	if (!res.ok) throw new Error(`GET /api/admin/passkeys failed: ${res.status}`);
+	return res.json();
+}
+
+async function postOrThrow<T>(url: string, body: unknown): Promise<T> {
+	const res = await postJson<T & { error?: string }>(url, body);
+	if (!res.ok) throw new Error(res.data.error ?? `${url} failed (${res.status})`);
+	return res.data;
+}
+
+/** Enroll a passkey on this device (the browser shows its own prompt). */
+export async function enrollPasskey(name: string): Promise<void> {
+	const options = await postOrThrow<{ publicKey: Record<string, unknown> }>('/api/admin/passkeys/register/start', {});
+	const credential = await createPasskey(options);
+	await postOrThrow('/api/admin/passkeys/register/finish', { credential, name });
+}
+
+/** Check one of my passkeys, unlocking admin actions for 12 hours. */
+export async function verifyPasskey(): Promise<void> {
+	const options = await postOrThrow<{ publicKey: Record<string, unknown> }>('/api/admin/step-up/start', {});
+	const credential = await usePasskey(options);
+	await postOrThrow('/api/admin/step-up/finish', { credential });
+}
+
+/** Make sure admin actions are unlocked: verify (or, with no passkey yet,
+ * enroll) as needed. Throws if the person cancels. */
+export async function ensureStepUp(defaultName = 'This device'): Promise<void> {
+	const status = await getPasskeys();
+	if (status.step_up_until && status.step_up_until * 1000 > Date.now()) return;
+	if (status.passkeys.length === 0) await enrollPasskey(defaultName);
+	else await verifyPasskey();
+}
+
+export async function deletePasskey(id: number): Promise<string | null> {
+	const res = await fetch(`/api/admin/passkeys/${id}`, { method: 'DELETE' });
+	if (res.ok) return null;
+	const data = await res.json().catch(() => ({}));
+	return data.error ?? `failed (${res.status})`;
 }
