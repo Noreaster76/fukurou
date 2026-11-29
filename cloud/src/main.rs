@@ -15,6 +15,7 @@ mod email;
 mod email_login;
 mod passkeys;
 mod rate_limit;
+mod retention;
 mod routes;
 mod session_store;
 mod storage;

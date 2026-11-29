@@ -1,0 +1,28 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COALESCE(SUM(bytes), 0) AS \"used!: i64\",\n                  COALESCE(SUM(CASE WHEN pinned_at IS NOT NULL THEN bytes END), 0) AS \"pinned!: i64\"\n           FROM media",
+  "describe": {
+    "columns": [
+      {
+        "name": "used!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "pinned!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "e0820b80fe921bafa2e0475ad69e67fd5288d85413d2240b102b6d172db9e6d4"
+}
