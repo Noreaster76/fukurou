@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE device_token SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')\n         WHERE revoked_at IS NULL AND camera_id = (SELECT id FROM camera WHERE slug = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "d57297aec46bacec14900ab7171f4b090e460264a466c6aef518db09e523c860"
+}

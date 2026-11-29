@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO audit_log (action, target) VALUES ('cli.revoke_device_tokens', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0459d2e16c2229533f6d1df15c8dca958bc3c5d42dc00bc8756313efc69e7128"
+}

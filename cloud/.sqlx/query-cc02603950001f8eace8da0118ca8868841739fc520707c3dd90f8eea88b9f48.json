@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO audit_log (action, target) VALUES ('cli.issue_device_token', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "cc02603950001f8eace8da0118ca8868841739fc520707c3dd90f8eea88b9f48"
+}

@@ -24,7 +24,26 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
             println!("removed {n} passkey(s) for {}", email.trim());
             Ok(())
         }
-        _ => bail!("usage: fukurou-cloud [create-admin <email> | reset-passkeys <email>]"),
+        // Cameras and the Pi's upload credentials.
+        [cmd, slug, name @ ..] if cmd == "create-camera" && !name.is_empty() => {
+            println!("{}", crate::device::create_camera(db, slug, &name.join(" ")).await?);
+            Ok(())
+        }
+        [cmd, slug] if cmd == "issue-device-token" => {
+            let token = crate::device::issue_token(db, slug).await?;
+            println!("{token}");
+            eprintln!("(shown once: put it in the Pi's .env as FUKUROU_DEVICE_TOKEN)");
+            Ok(())
+        }
+        [cmd, slug] if cmd == "revoke-device-tokens" => {
+            let n = crate::device::revoke_tokens(db, slug).await?;
+            println!("revoked {n} token(s) for {slug}");
+            Ok(())
+        }
+        _ => bail!(
+            "usage: fukurou-cloud [create-admin <email> | reset-passkeys <email> | \
+             create-camera <slug> <name…> | issue-device-token <slug> | revoke-device-tokens <slug>]"
+        ),
     }
 }
 

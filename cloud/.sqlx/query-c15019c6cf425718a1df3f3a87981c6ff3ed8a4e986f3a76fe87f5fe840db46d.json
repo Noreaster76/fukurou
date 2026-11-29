@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE device_token SET last_seen_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')\n         WHERE id = ? AND (last_seen_at IS NULL OR last_seen_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 minute'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "c15019c6cf425718a1df3f3a87981c6ff3ed8a4e986f3a76fe87f5fe840db46d"
+}

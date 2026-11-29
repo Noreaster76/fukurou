@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO audit_log (action, target) VALUES ('cli.create_camera', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "75f797480d04c6cee9e41d7994056a7ea55476c4ea954b6b130bc2dc551c64df"
+}
