@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE app_user SET last_active_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')\n                 WHERE id = ? AND (last_active_at IS NULL\n                   OR last_active_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-5 minutes'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5e72b34103373d0a746a34ff88f1cf0cbc378c16a512f98c6c4b939fe0b2bc84"
+}

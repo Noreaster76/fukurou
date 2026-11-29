@@ -56,10 +56,17 @@ pub struct User {
     auth_hash: Vec<u8>,
 }
 
-type UserRow = (i64, String, Option<String>, String);
+/// The columns we load for a user (checked against the schema at compile
+/// time by `query_as!`).
+struct UserRow {
+    id: i64,
+    email: String,
+    name: Option<String>,
+    role: String,
+}
 
 impl From<UserRow> for User {
-    fn from((id, email, name, role): UserRow) -> Self {
+    fn from(UserRow { id, email, name, role }: UserRow) -> Self {
         let auth_hash = format!("{email}|{role}").into_bytes();
         Self { id, email, name, role, auth_hash }
     }
@@ -99,32 +106,37 @@ impl AuthnBackend for Backend {
     type Error = sqlx::Error;
 
     async fn authenticate(&self, creds: Credentials) -> Result<Option<User>, sqlx::Error> {
-        sqlx::query_as::<_, UserRow>(
-            "SELECT id, email, name, role FROM app_user
-             WHERE lower(email) = lower(?) AND deactivated_at IS NULL",
+        let email = creds.verified_email.trim();
+        sqlx::query_as!(
+            UserRow,
+            // `AS "id!"`: SQLite's query analysis can't prove the primary key is
+            // non-NULL here; it always is.
+            r#"SELECT id AS "id!", email, name, role FROM app_user
+               WHERE lower(email) = lower(?) AND deactivated_at IS NULL"#,
+            email,
         )
-        .bind(creds.verified_email.trim())
         .fetch_optional(&self.db)
         .await
         .map(|row| row.map(User::from))
     }
 
     async fn get_user(&self, id: &UserId<Self>) -> Result<Option<User>, sqlx::Error> {
-        let user = sqlx::query_as::<_, UserRow>(
+        let user = sqlx::query_as!(
+            UserRow,
             "SELECT id, email, name, role FROM app_user WHERE id = ? AND deactivated_at IS NULL",
+            id,
         )
-        .bind(id)
         .fetch_optional(&self.db)
         .await?
         .map(User::from);
         if user.is_some() {
             // Record activity, at most every 5 minutes per user.
-            sqlx::query(
+            sqlx::query!(
                 "UPDATE app_user SET last_active_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                  WHERE id = ? AND (last_active_at IS NULL
                    OR last_active_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-5 minutes'))",
+                id,
             )
-            .bind(id)
             .execute(&self.db)
             .await?;
         }
@@ -363,15 +375,15 @@ pub async fn sign_in_verified(
         return Ok(None);
     };
     auth.login(&user).await?;
-    sqlx::query(
+    sqlx::query!(
         "UPDATE app_user SET
            first_signed_in_at = COALESCE(first_signed_in_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
            last_active_at     = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
            name               = COALESCE(name, ?)
          WHERE id = ?",
+        name,
+        user.id,
     )
-    .bind(name)
-    .bind(user.id)
     .execute(db)
     .await?;
     tracing::info!(user_id = user.id, "signed in");
@@ -388,10 +400,7 @@ pub async fn require_admin(auth: &AuthSession) -> Result<User, Response> {
 }
 
 pub async fn audit(db: &SqlitePool, actor: Option<i64>, action: &str, target: Option<&str>) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO audit_log (actor_user_id, action, target) VALUES (?, ?, ?)")
-        .bind(actor)
-        .bind(action)
-        .bind(target)
+    sqlx::query!("INSERT INTO audit_log (actor_user_id, action, target) VALUES (?, ?, ?)", actor, action, target)
         .execute(db)
         .await?;
     Ok(())

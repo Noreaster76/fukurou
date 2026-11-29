@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE app_user SET\n           first_signed_in_at = COALESCE(first_signed_in_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),\n           last_active_at     = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),\n           name               = COALESCE(name, ?)\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0bd9e699ecf1d609d9516f0e1224a6f50c35c195c137d6b41e0f0f84fc463917"
+}
