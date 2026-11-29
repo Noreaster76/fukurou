@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE media SET pinned_at = NULL, pinned_by_user_id = NULL WHERE id = ? AND pinned_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "3cecbb79404eb58ce9111683a9aa0ad5d382fab2cecf6b0d53ae6e9c4f72127c"
+}

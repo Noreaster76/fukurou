@@ -29,7 +29,7 @@ use tower_http::{
 use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite, cookie::time::Duration};
 
 use crate::{
-    admin_users, device_api, visits,
+    admin_users, device_api, media, visits,
     auth::{self, Backend, Google},
     config::{Config, EmailBackend},
     crypto::Keys,
@@ -129,6 +129,9 @@ pub fn router(state: AppState, config: &Config) -> Router {
     let mut api = Router::new()
         .route("/me", get(auth::me))
         .route("/visits", get(visits::list))
+        .route("/media/{id}/pin", post(media::pin))
+        .route("/media/{id}/unpin", post(media::unpin))
+        .route("/admin/storage", get(media::storage_status).post(media::set_budget))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/google/start", get(auth::google_start))
         .route("/auth/google/callback", get(auth::google_callback))
@@ -921,5 +924,67 @@ mod tests {
         assert_eq!(page["visits"].as_array().unwrap().len(), 1);
         assert_eq!(page["visits"][0]["started_at"], "2026-11-28T10:00:00.000Z");
         assert!(page["next_before"].is_null());
+    }
+
+
+    // --- Pinning and the storage budget ---------------------------------------
+
+    /// A visit with two stills (sizes in bytes) for the device_app camera;
+    /// returns the media IDs.
+    async fn two_stills(db: &SqlitePool, storage: &Storage, sizes: [i64; 2]) -> [i64; 2] {
+        sqlx::query("INSERT INTO visit (camera_id, visit_key, started_at)
+                     SELECT id, 'v', '2026-01-01T00:00:00.000Z' FROM camera WHERE slug = 'owl-box'")
+            .execute(db).await.unwrap();
+        let mut ids = [0; 2];
+        for (i, size) in sizes.iter().enumerate() {
+            storage.fake_put(&format!("k{i}"), *size as u64);
+            ids[i] = sqlx::query_scalar("INSERT INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)
+                 VALUES ((SELECT max(id) FROM visit), 'still', ?, 'image/jpeg', ?, ?) RETURNING id")
+                .bind(format!("k{i}")).bind(size).bind(format!("2026-01-01T00:00:0{i}.000Z"))
+                .fetch_one(db).await.unwrap();
+        }
+        ids
+    }
+
+    #[sqlx::test]
+    async fn anyone_signed_in_can_pin_and_unpin(db: SqlitePool) {
+        let (app, storage, _) = device_app(db.clone()).await;
+        let [a, _] = two_stills(&db, &storage, [100, 100]).await;
+        assert_eq!(post_json(&app, &format!("/api/media/{a}/pin"), json!({}), None).await.status, StatusCode::UNAUTHORIZED);
+        let viewer = signed_in(&app, &db, "viewer@example.com", "viewer").await;
+        let res = post_json(&app, &format!("/api/media/{a}/pin"), json!({}), Some(&viewer)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        let visits = get(&app, "/api/visits", Some(&viewer)).await;
+        assert!(visits.body.contains(r#""pinned":true"#), "{}", visits.body);
+        // Pinning twice is harmless; unpinning works; unknown media is a 404.
+        post_json(&app, &format!("/api/media/{a}/pin"), json!({}), Some(&viewer)).await;
+        assert_eq!(post_json(&app, &format!("/api/media/{a}/unpin"), json!({}), Some(&viewer)).await.status, StatusCode::OK);
+        assert_eq!(post_json(&app, "/api/media/999/pin", json!({}), Some(&viewer)).await.status, StatusCode::NOT_FOUND);
+        let actions: Vec<String> = sqlx::query_scalar("SELECT action FROM audit_log ORDER BY id").fetch_all(&db).await.unwrap();
+        assert_eq!(actions, ["cli.create_camera", "cli.issue_device_token", "media.pin", "media.unpin"]);
+    }
+
+    #[sqlx::test]
+    async fn admins_see_storage_and_can_lower_the_budget_which_applies_at_once(db: SqlitePool) {
+        let (app, storage, _) = device_app(db.clone()).await;
+        let [_, newer] = two_stills(&db, &storage, [700_000_000, 700_000_000]).await;
+        let viewer = signed_in(&app, &db, "viewer@example.com", "viewer").await;
+        assert_eq!(get(&app, "/api/admin/storage", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+
+        invite(&db, "boss@example.com", "admin").await;
+        let boss = sign_in_as(&app, "boss@example.com", false).await;
+        let res = get(&app, "/api/admin/storage", Some(&boss)).await;
+        assert_eq!(res.body, r#"{"used_bytes":1400000000,"pinned_bytes":0,"budget_bytes":10000000000}"#);
+        // Changing the budget needs a step-up and a sane value.
+        assert_eq!(post_json(&app, "/api/admin/storage", json!({ "budget_gb": 1 }), Some(&boss)).await.status, StatusCode::FORBIDDEN);
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+        assert_eq!(post_json(&app, "/api/admin/storage", json!({ "budget_gb": 0.5 }), Some(&boss)).await.status, StatusCode::BAD_REQUEST);
+        // Lowering it to 1 GB evicts the older still at once; the newer stays.
+        let res = post_json(&app, "/api/admin/storage", json!({ "budget_gb": 1 }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+        assert!(res.body.contains(r#""used_bytes":700000000"#), "{}", res.body);
+        let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM media").fetch_all(&db).await.unwrap();
+        assert_eq!(left, [newer]);
+        assert_eq!(storage.size("k0").await.unwrap(), None);
     }
 }

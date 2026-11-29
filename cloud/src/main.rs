@@ -13,6 +13,7 @@ mod device;
 mod device_api;
 mod email;
 mod email_login;
+mod media;
 mod passkeys;
 mod rate_limit;
 mod retention;

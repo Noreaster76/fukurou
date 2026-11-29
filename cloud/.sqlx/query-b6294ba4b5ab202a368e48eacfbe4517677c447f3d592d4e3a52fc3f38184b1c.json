@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE media SET pinned_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), pinned_by_user_id = ?\n             WHERE id = ? AND pinned_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "b6294ba4b5ab202a368e48eacfbe4517677c447f3d592d4e3a52fc3f38184b1c"
+}
