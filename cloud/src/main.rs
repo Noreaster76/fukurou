@@ -1,14 +1,16 @@
 //! fukurou cloud app: the web portal, sign-in, admin pages and device API.
 //!
-//! This file wires everything together: read configuration, connect to
-//! Postgres (running any pending migrations), build the HTTP router, and serve
+//! This file wires everything together: read configuration, open the SQLite
+//! database (running any pending migrations), build the HTTP router, and serve
 //! until asked to stop.
 
 mod config;
 mod routes;
 
+use std::{str::FromStr, time::Duration};
+
 use anyhow::Context;
-use sqlx::postgres::PgPoolOptions;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use tracing_subscriber::EnvFilter;
 
 /// `#[tokio::main]` turns this async function into a normal `main` that starts
@@ -22,12 +24,22 @@ async fn main() -> anyhow::Result<()> {
 
     let config = config::Config::from_env()?;
 
+    // The database is one SQLite file. WAL mode lets reads proceed during a
+    // write (and is what Litestream needs to back it up continuously).
+    let options = SqliteConnectOptions::from_str(&config.database_url)
+        .context("parsing DATABASE_URL (expected e.g. sqlite://data/fukurou.db)")?
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .synchronous(SqliteSynchronous::Normal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(5));
+
     // A pool of reusable database connections, shared by all requests.
-    let db = PgPoolOptions::new()
+    let db = SqlitePoolOptions::new()
         .max_connections(config.db_max_connections)
-        .connect(&config.database_url)
+        .connect_with(options)
         .await
-        .context("connecting to Postgres (check DATABASE_URL)")?;
+        .context("opening the SQLite database (check DATABASE_URL)")?;
 
     // Apply any migrations in ./migrations that haven't run yet. They are
     // embedded into the binary at compile time, so deploys need no extra files.
@@ -50,7 +62,7 @@ async fn main() -> anyhow::Result<()> {
 }
 
 /// Resolves when the process is asked to stop (Ctrl-C locally, SIGTERM from
-/// Heroku), so in-flight requests can finish before exiting.
+/// Fly.io), so in-flight requests can finish before exiting.
 async fn shutdown_signal() {
     let ctrl_c = async {
         tokio::signal::ctrl_c().await.ok();

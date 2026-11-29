@@ -1,7 +1,7 @@
 //! HTTP routes and the middleware around them.
 //!
 //! Layout:
-//!   /healthz      liveness + database check (for Heroku and monitoring)
+//!   /healthz      liveness + database check (for Fly.io and monitoring)
 //!   /api/...      JSON API used by the Svelte front end (added in later steps)
 //!   everything else: the built Svelte app; unknown paths get index.html so
 //!                    the front end's own router can handle them.
@@ -13,7 +13,7 @@ use axum::{
     routing::get,
 };
 use serde_json::json;
-use sqlx::PgPool;
+use sqlx::SqlitePool;
 use tower_http::{
     compression::CompressionLayer,
     services::{ServeDir, ServeFile},
@@ -23,11 +23,11 @@ use tower_http::{
 
 use crate::config::Config;
 
-/// Shared state handed to every request handler. Cloning is cheap: PgPool is
-/// a reference-counted handle to the same pool.
+/// Shared state handed to every request handler. Cloning is cheap: the pool
+/// is a reference-counted handle.
 #[derive(Clone)]
 pub struct AppState {
-    pub db: PgPool,
+    pub db: SqlitePool,
 }
 
 pub fn router(state: AppState, config: &Config) -> Router {
@@ -92,7 +92,7 @@ async fn api_not_found() -> (StatusCode, Json<serde_json::Value>) {
 }
 
 // Tests run with `cargo test`. Each `#[sqlx::test]` gets its own freshly
-// created and migrated database (from DATABASE_URL's server), dropped after.
+// created and migrated SQLite database, deleted afterwards.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -119,7 +119,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn healthz_reports_ok_with_database(db: PgPool) {
+    async fn healthz_reports_ok_with_database(db: SqlitePool) {
         let app = router(AppState { db }, &test_config());
         let (status, _, body) = get(app, "/healthz").await;
         assert_eq!(status, StatusCode::OK);
@@ -127,7 +127,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn unknown_api_path_is_json_404(db: PgPool) {
+    async fn unknown_api_path_is_json_404(db: SqlitePool) {
         let app = router(AppState { db }, &test_config());
         let (status, _, body) = get(app, "/api/does-not-exist").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
@@ -135,7 +135,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn security_headers_on_every_response(db: PgPool) {
+    async fn security_headers_on_every_response(db: SqlitePool) {
         let app = router(AppState { db }, &test_config());
         let (_, headers, _) = get(app, "/healthz").await;
         let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
@@ -146,7 +146,7 @@ mod tests {
     }
 
     #[sqlx::test]
-    async fn hsts_in_production(db: PgPool) {
+    async fn hsts_in_production(db: SqlitePool) {
         let config = Config { production: true, ..test_config() };
         let app = router(AppState { db }, &config);
         let (_, headers, _) = get(app, "/healthz").await;

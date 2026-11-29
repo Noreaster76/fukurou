@@ -4,19 +4,22 @@ The web portal: sign-in, admin pages, the visit list, sharing, alerts, and the
 device API the Pi's relay talks to. Design: [`../docs/design.md`](../docs/design.md).
 
 - **Server:** Rust — [Axum](https://docs.rs/axum) for HTTP, [sqlx](https://docs.rs/sqlx)
-  for Postgres, migrations in `migrations/` (applied automatically at startup).
+  with SQLite (one file, WAL mode), migrations in `migrations/` (applied
+  automatically at startup).
+- **Hosting:** [Fly.io](https://fly.io), app `fukurou` → https://fukurou.fly.dev,
+  one always-on machine in Newark (`ewr`) with the database on a 1 GB volume.
 - **Front end:** SvelteKit (TypeScript) in `web/`, built to static files that
   the Rust server serves. Single-page app; the server returns `index.html` for
   any non-API path.
 
 ## Develop
 
-Prerequisites: Rust (`rustup`), Node 24+, Docker.
+Prerequisites: Rust (`rustup`), Node 24+. (Docker only for building the
+production image locally.)
 
 ```sh
 cd cloud
-cp .env.example .env                          # local settings
-docker compose -f compose.dev.yml up -d       # Postgres on localhost:5433
+cp .env.example .env                          # local settings (database: data/dev.db)
 (cd web && npm install && npm run build)      # front end -> web/build
 cargo run                                     # http://localhost:3000
 ```
@@ -30,7 +33,7 @@ server on :3000.
 ```sh
 cd cloud
 set -a; . ./.env; set +a
-cargo test                      # Rust: each test gets its own throwaway database
+cargo test                      # Rust: each test gets its own throwaway SQLite database
 cd web
 npm run check                   # TypeScript / Svelte type check
 npm run test:e2e                # Playwright: real browser (desktop + phone)
@@ -39,13 +42,19 @@ npm run test:e2e                # Playwright: real browser (desktop + phone)
 
 Playwright needs its browser once: `npx playwright install chromium`.
 
-## Production image
+## Deploy
 
 ```sh
-docker build -t fukurou-cloud cloud/
+cd cloud
+fly deploy          # builds the Dockerfile on Fly's builders, rolls out
+fly logs            # server logs
+fly status          # machine health
+fly ssh console     # shell on the machine (database: /data/fukurou.db)
 ```
 
-Three stages: build the front end, build the Rust binary, copy both into a
-slim Debian image that runs as an unprivileged user. Configuration comes from
-environment variables (see `src/config.rs`): `DATABASE_URL`, `PORT`,
-`APP_ENV=production` (enables HSTS), `WEB_DIR`.
+The image (`Dockerfile`) has three stages: build the front end, build the
+Rust binary, copy both into a slim Debian image. `docker-entrypoint.sh` takes
+ownership of the `/data` volume, then drops root and runs the server as the
+unprivileged `app` user. Configuration is environment variables (see
+`src/config.rs`): `DATABASE_URL`, `PORT`, `APP_ENV=production` (enables
+HSTS), `WEB_DIR` — set in `fly.toml` `[env]`; secrets go in `fly secrets`.

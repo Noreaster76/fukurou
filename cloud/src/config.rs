@@ -1,13 +1,14 @@
 //! Configuration, read once at startup from environment variables.
-//! Locally these come from cloud/.env (see .env.example); on Heroku from
-//! config vars.
+//! Locally these come from cloud/.env (see .env.example); on Fly.io from
+//! fly.toml [env] and `fly secrets`.
 
 use anyhow::{Context, bail};
 
 pub struct Config {
-    /// Postgres connection string. Heroku Postgres sets this automatically.
+    /// SQLite database, e.g. sqlite://data/fukurou.db (relative to the
+    /// working directory) or sqlite:///data/fukurou.db (absolute, on Fly).
     pub database_url: String,
-    /// Port to listen on. Heroku assigns one via PORT.
+    /// Port to listen on.
     pub port: u16,
     pub db_max_connections: u32,
     /// Directory holding the built SvelteKit app (web/build).
@@ -34,8 +35,8 @@ impl Config {
         Ok(Self {
             database_url,
             port,
-            // Heroku's Essential-0 Postgres allows 20 connections.
-            db_max_connections: 10,
+            // SQLite allows one writer at a time; a few connections is plenty.
+            db_max_connections: 5,
             web_dir: std::env::var("WEB_DIR").unwrap_or_else(|_| "web/build".into()),
             production,
         })

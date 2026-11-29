@@ -1,6 +1,7 @@
 # fukurō — system design
 
-Status: **draft for discussion** (2026-11-25; revised 2026-11-26, stack decided 2026-11-27). Nothing in the cloud half is
+Status: **draft for discussion** (2026-11-25; revised 2026-11-26, stack decided 2026-11-27,
+hosting moved to Fly.io + SQLite 2026-11-28). Nothing in the cloud half is
 built yet. Decisions already made are marked ✅; open ones are collected in
 [Open questions](#open-questions).
 
@@ -50,8 +51,8 @@ this repo. No multi-tenancy.
 └─────────────────────────────────────────────────────────────────────┘  │
                                                                          ▼
  CLOUD                                                   ┌──────────────────────────┐
-┌──────────────────────────────────────────────┐ presign │ Cloudflare R2 (private)  │
-│ Heroku: web app + Postgres                   │────────▶│  clips/  stills/  live/  │
+┌──────────────────────────────────────────────┐ presign │ object storage (private) │
+│ Fly.io: web app + SQLite (on a volume)       │────────▶│  clips/  stills/  live/  │
 │  • portal: browse clips, live view, share    │         └──────────────────────────┘
 │  • sign-in (invite-only), admin pages        │                      ▲
 │  • alerts: web push + email                  │                      │ short-lived signed URLs
@@ -75,40 +76,39 @@ commands.
 |---|---|---|
 | Camera | nest box | Streams H.264 video over DVRIP. Isolated from the internet. |
 | Frigate | Pi (Docker) | Ingests the camera via go2rtc, detects `bird` on the sub stream, records the main stream on activity to the USB drive. LAN-only UI. |
-| relay | Pi (Docker) | Small Rust service. Polls Frigate's API, groups activity into visits, uploads arrival/departure clips and stills to R2 via presigned URLs, reports them to the cloud app, serves live view on demand. |
-| Web app | Heroku (1 Basic dyno) | Portal, auth, admin, device API + relay WebSocket, alert sending, retention job. Rust (Axum) + SvelteKit; see §2.1. |
-| Database | Heroku Postgres Essential-0 | Users, cameras, visits, media, share links, alert state. |
-| Object storage | Cloudflare R2 | Clips, stills, live-view segments. Private bucket; access only via signed URLs. |
-| Email | free-tier transactional email service | Invites, sign-in codes, alert emails. |
+| relay | Pi (Docker) | Small Rust service. Polls Frigate's API, groups activity into visits, uploads arrival/departure clips and stills to object storage via presigned URLs, reports them to the cloud app, serves live view on demand. |
+| Web app | Fly.io (1 shared-cpu-1x machine, 256 MB, region `ewr`) | Portal, auth, admin, device API + relay WebSocket, alert sending, retention job. Rust (Axum) + SvelteKit; see §2.1. |
+| Database | SQLite file on a 1 GB Fly volume, backed up continuously by Litestream to object storage | Users, cameras, visits, media, share links, alert state. |
+| Object storage | S3-compatible bucket: Tigris (billed through Fly) or Cloudflare R2 — to be chosen | Clips, stills, live-view segments, database backups. Private; access only via signed URLs. |
+| Email | Gmail API (send-only scope) on the owner's Google account, via the same Google Cloud project as sign-in | Invites, sign-in codes, alert emails. No extra account. |
 
 ### Why these choices
 
 - **Rust (Axum) + SvelteKit** ✅ — see §2.1.
-- **R2, not Heroku, for media** — Heroku's filesystem is wiped on every restart
-  and requests time out at 30 s, so video never passes through the app. R2 has
-  **no download (egress) fees**, which matters for video, and 10 GB of storage
-  free each month.
-- **Basic dyno, not Eco** — Eco sleeps after 30 minutes idle and takes ~10 s
-  to wake, and a sleeping server can't even show a spinner. Basic ($7) never
-  sleeps and fits the budget.
+- **Object storage for media** — video never passes through the app server:
+  the Pi uploads straight to the bucket and browsers download straight from it
+  via signed URLs. Buckets without egress fees (Tigris, R2) matter for video.
+- **Always-on machine** — the Pi's relay holds a WebSocket and alerts must go
+  out promptly, so Fly's auto-stop is off (~$2/month for the smallest machine).
 - **Polling Frigate's API, not MQTT** — no extra broker to run. Frigate's
   MQTT can replace polling later if latency matters.
-- **Postgres, not SQLite** — Heroku's filesystem is wiped on every restart
-  (at least daily), so a SQLite file would be lost. SQLite would be the
-  natural choice on a host with persistent disks; on Heroku, Postgres
-  Essential-0 ($5) is the simplest durable option.
+- **SQLite, not Postgres** — one file on a persistent volume, no database
+  server to run or pay for, and plenty for a handful of users. WAL mode, with
+  **Litestream** streaming changes to object storage, so a lost machine or
+  volume costs seconds of data. (Postgres was chosen first only because
+  Heroku wipes disks; Fly doesn't.)
 
 ### 2.1 Web stack ✅ Rust + SvelteKit
 
 | Concern | Choice |
 |---|---|
 | HTTP server | **Axum** (tokio) |
-| Sessions | **tower-sessions**, server-side sessions in Postgres; secure, HttpOnly, SameSite cookies |
+| Sessions | **tower-sessions**, server-side sessions in SQLite; secure, HttpOnly, SameSite cookies |
 | Login state & permissions | **axum-login** (login-required / role guards) |
 | Google sign-in | **openidconnect** crate (OIDC with PKCE) |
 | Email sign-in codes | small in-house module (random 6–8 digit code, 10-min expiry, rate-limited) |
 | Passkeys / admin MFA | **webauthn-rs** |
-| Database | **sqlx** + Postgres; queries checked against the schema at compile time; sqlx migrations |
+| Database | **sqlx** + SQLite (STRICT tables, WAL); queries checked against the schema at compile time; sqlx migrations |
 | Front end | **SvelteKit** (TypeScript) built as a static app (`adapter-static`), served by Axum from the same origin as its JSON API — so auth is plain cookies, no tokens in the browser, no CORS |
 | Admin pages | **hand-written** (user list sorted by `last_active_at`, invite, deactivate, device tokens, settings) as Svelte pages over admin-only API routes |
 | relay (Pi) | Rust too: one small static binary in a container |
@@ -122,8 +122,8 @@ token-based and it has no admin, so it buys little here.
 Cost of Rust vs. Django, acknowledged: we write the sign-in glue and admin
 screens ourselves (a few hundred lines each) instead of configuring them.
 
-Heroku deploy: a container image (`heroku.yml`) or a community Rust
-buildpack — to be settled in phase 1.
+Deploy: the multi-stage `cloud/Dockerfile` via `fly deploy` (config in
+`cloud/fly.toml`).
 
 ## 3. Security model
 
@@ -131,8 +131,8 @@ buildpack — to be settled in phase 1.
 
 | If this is compromised… | …the attacker can | …but cannot |
 |---|---|---|
-| **Cloud app** (Heroku, DB) | See footage, users' emails; start live view; send alerts | Reach the home network. The Pi accepts no inbound connections and only executes allowlisted commands. |
-| **R2 credentials** | Read/delete stored media | Reach the home network. |
+| **Cloud app** (Fly machine, DB) | See footage, users' emails; start live view; send alerts | Reach the home network. The Pi accepts no inbound connections and only executes allowlisted commands. |
+| **Object-storage credentials** | Read/delete stored media | Reach the home network. |
 | **The Pi's device token** (stolen from the Pi) | Upload junk visits/media for that camera | Read other data, act as a user or admin. Token is revocable. |
 | **The Pi itself** | Everything on the LAN the Pi can reach | — this is why the Pi is hardened and runs nothing that accepts input from the internet. |
 | **The camera** (old XM firmware, known-weak class of device) | Attack other LAN devices | Phone home or be reached from the internet — it has no internet access. |
@@ -165,16 +165,16 @@ buildpack — to be settled in phase 1.
   time range, and a maximum size).
 
 **Cloud side**
-- HTTPS everywhere (Heroku ACM), HSTS, secure/HttpOnly/SameSite cookies, CSRF,
+- HTTPS everywhere (Fly's certificates; HTTP redirects to HTTPS), HSTS, secure/HttpOnly/SameSite cookies, CSRF,
   a strict Content-Security-Policy.
-- R2 bucket private. Upload URLs valid 5 minutes and scoped to one object key;
+- Bucket private. Upload URLs valid 5 minutes and scoped to one object key;
   view URLs valid ≤ 1 hour.
 - Device tokens stored hashed; one per camera; rotate/revoke from admin.
 - Rate limits on sign-in, sign-in-code emails, share-link views, device API.
 - Admins must enroll MFA (TOTP or passkey).
 - Audit log of admin actions (invites, removals, role changes, token rotation,
   public-page toggles).
-- Secrets only in Heroku config vars / the Pi's `.env`; never in git.
+- Secrets only in `fly secrets` / the Pi's `.env`; never in git.
 - Dependencies pinned; Dependabot (or equivalent) on the repo.
 
 ## 4. Accounts and access
@@ -220,7 +220,7 @@ Steps:
    go out promptly); it adds stills while the visit lasts; when the visit
    ends it uploads the departure clip.
 3. Each upload: the relay asks the app for a presigned URL, `PUT`s straight to
-   R2, then reports the object to `POST /api/device/media`.
+   object storage, then reports the object to `POST /api/device/media`.
 4. The app creates/updates the visit and triggers alerting (5.2) on arrival.
 
 The relay keeps a small on-disk queue so uploads survive network outages and
@@ -243,7 +243,7 @@ restarts; uploads are idempotent (keyed by visit + media kind + timestamp).
 ### 5.3 Viewing
 
 - Portal home: newest visit first (still + time span + duration), filter by
-  date; tap for the visit's clips and stills. Media comes from R2 via signed
+  date; tap for the visit's clips and stills. Media comes from object storage via signed
   URLs.
 - Every clip and still has a **Download** button.
 
@@ -267,21 +267,21 @@ restarts; uploads are idempotent (keyed by visit + media kind + timestamp).
   "I'm watching" every 30 s. The app immediately pushes `live_start` down the
   relay's WebSocket, and the relay starts cutting the go2rtc restream into 4-second HLS
   segments **by copy** (no transcoding — the camera already sends H.264),
-  uploading each to R2 under `live/`. When no viewer has checked in for 2
+  uploading each to object storage under `live/`. When no viewer has checked in for 2
   minutes, the relay stops.
 - The app serves the HLS playlist itself, rewriting segment names into
-  short-lived signed URLs; segments come straight from R2.
+  short-lived signed URLs; segments come straight from object storage.
 - Startup takes ~8–12 s (the first couple of segments must exist before
   playback). The page shows a spinner meanwhile. If the relay's WebSocket is
   down, the page says the camera is offline.
-- Why on demand: streaming 24/7 would use ~650k R2 write operations a month
-  (most of the 1M free) and keep the Pi and the camera's crash-prone firmware
+- Why on demand: streaming 24/7 would use ~650k storage write operations a month
+  (most of a typical free allowance) and keep the Pi and the camera's crash-prone firmware
   busy for nobody.
 
 ### 5.6 Storage budget and pinning ✅
 
-- **Cloud**: a fixed budget (default **10 GB**, R2's free allowance; admin-
-  configurable). A nightly job deletes the **oldest unpinned** clips/stills
+- **Cloud**: a fixed budget (default **10 GB**, within typical free allowances;
+  admin-configurable). A nightly job deletes the **oldest unpinned** clips/stills
   until usage is under budget. At ~19 MB per 30 s of 1080p, 10 GB holds roughly
   500 half-minute clips.
 - **Pinning**: any signed-in user (viewer or admin) can pin a clip or still
@@ -294,15 +294,15 @@ restarts; uploads are idempotent (keyed by visit + media kind + timestamp).
   to the cap gives oldest-first eviction. The drive's existing Mac (HFS+)
   partition — 297 GB used of 466 GB — is kept: it gets shrunk to ~366 GB on a
   Mac (Linux can't resize HFS+), then the Pi formats the freed space.
-- Live segments in R2 are deleted after 1 hour (R2 lifecycle rule).
+- Live segments are deleted after 1 hour (bucket lifecycle rule).
 
 ### 5.7 Public live page (later)
 
 - Per-camera switch, **off by default**, admin-only, audit-logged.
 - `https://<app>/live/<camera-slug>`: live view only — no clips, no history,
   no sharing. Same on-demand HLS pipeline; viewer check-ins rate-limited per IP.
-- Cost risk: a popular page means many R2 reads (10M/month free ≈ 11,000
-  viewer-hours at 4 s segments) and keeps the stream running continuously.
+- Cost risk: a popular page means many storage reads (at 4 s segments, each
+  viewer-hour is ~900 reads) and keeps the stream running continuously.
   The page can be capped (e.g. max concurrent viewers) if needed.
 
 ## 6. Data model (sketch)
@@ -314,7 +314,7 @@ sorts by `last_active_at`.
 
 ```
 app_user(id, email, name, role[admin|viewer], invited_by_user_id, created_at,
-         first_signed_in_at, last_active_at, deactivated_at)   -- "user" is reserved in Postgres
+         first_signed_in_at, last_active_at, deactivated_at)   -- "user" is a reserved word in SQL
 alert_pref(user_id, camera_id, push_enabled_at, email_enabled_at, last_alert_at, pending_count)
 push_subscription(id, user_id, endpoint, keys, created_at)
 camera(id, name, slug, public_live_enabled_at, timezone)
@@ -333,27 +333,25 @@ setting(key, value)                                    -- storage budget, alert 
 
 | Item | Cost |
 |---|---|
-| Heroku Basic dyno | $7.00 |
-| Heroku Postgres Essential-0 | $5.00 |
-| Cloudflare R2 — ≤ 10 GB stored, under free operation limits | $0.00 |
-| (each GB over 10) | +$0.015 |
-| Transactional email, free tier | $0.00 |
-| Custom domain | none for now ✅ (`*.herokuapp.com` has HTTPS) |
-| **Total** | **≈ $12** (budget $15 ✅) |
+| Fly.io machine, shared-cpu-1x 256 MB, always on | ~$2.19 |
+| Fly.io volume, 1 GB | $0.15 |
+| Object storage (≤ ~10 GB, within free allowances) | ~$0 (to confirm when chosen) |
+| Email via Gmail API | $0 |
+| Custom domain | none for now ✅ (`fukurou.fly.dev` has HTTPS) |
+| **Total** | **≈ $3–5** (budget $15 ✅) |
 
-Prices as published by Heroku and Cloudflare in Nov 2026; re-check before
-launch.
+Prices as published by Fly.io in Nov 2026; re-check before relying on them.
 
 ## 8. Repository layout (proposed)
 
 ```
 pi/          docker-compose.yml, config/ (Frigate), relay/ (Rust crate)
-cloud/       Rust (Axum) crate, web/ (SvelteKit app), app.json (Heroku "Deploy" button)
+cloud/       Rust (Axum) crate, web/ (SvelteKit app), Dockerfile, fly.toml
 docs/        design.md (this), setup-pi.md, setup-cloud.md, security.md
 ```
 
-The current top-level Frigate files move into `pi/`. `app.json` lets another
-organization deploy its own copy of the cloud app with one click; `setup-*.md`
+The current top-level Frigate files move into `pi/`. Another organization
+deploys its own copy of the cloud app with `fly launch` from `cloud/`; `setup-*.md`
 walks them through the Pi.
 
 ## 9. Phases
@@ -364,14 +362,15 @@ walks them through the Pi.
    activity-only recording with motion tuned for lighting changes; DHCP
    reservations; isolate the camera from the internet; smart-plug power
    watchdog.
-1. **Cloud skeleton**: web app on Heroku, Postgres, invite-only sign-in
+1. **Cloud skeleton** ✅ (deployed to fukurou.fly.dev 2026-11-28): web app on Fly.io, SQLite;
+   then invite-only sign-in
    (Google + email code), admin MFA, security headers. No video yet.
-2. **Clips**: relay + device API + R2; portal lists clips and stills;
+2. **Clips**: relay + device API + object storage; portal lists clips and stills;
    downloads; storage budget + pinning.
 3. **Alerts**: web push + email, 24 h rolling cap, per-user on/off.
 4. **Sharing**: share links, expiry/revocation, Web Share API.
 5. **Live view**: on-demand HLS.
-6. **Public live page** and packaging for other organizations (`app.json`,
+6. **Public live page** and packaging for other organizations (`fly launch`,
    setup guides).
 
 Phases 1 and (most of) 2 can be built and tested with no access to the home
@@ -387,16 +386,19 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
    custom-trained model.
 2. **Smart plug model** for the power watchdog: must be weather-protectable
    at the nest-box end and controllable locally without a vendor cloud.
-3. **Heroku deploy method** for the Rust app: container vs. buildpack.
+3. **Object storage**: Tigris (via Fly, one bill) or Cloudflare R2.
 
 ### Decided
 
 - 2026-11-26: no custom domain; any user may pin; 5 s pre-roll / 10 s
   post-roll; 1-minute clip cap; Pi storage capped by size; stills share links
   default 7 days; `*_id` foreign keys and timestamps-over-booleans in the
-  schema; Pi-initiated WebSocket for cloud→Pi commands; Postgres.
+  schema; Pi-initiated WebSocket for cloud→Pi commands; Postgres (superseded
+  2026-11-28).
 - 2026-11-27: Rust (Axum, axum-login, openidconnect, webauthn-rs, sqlx) +
   SvelteKit static front end; hand-written admin screens; visits with arrival
   and departure clips plus periodic stills; 100 GB recordings partition on the
   Seagate drive alongside its existing Mac partition; smart-plug power
   watchdog.
+- 2026-11-28: hosting on Fly.io (Heroku account gone); SQLite + Litestream
+  instead of Postgres; email via the Gmail API on the owner's Google account.

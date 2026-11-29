@@ -1,4 +1,4 @@
-# fukurou cloud app — production image (deployed to Heroku as a container).
+# fukurou cloud app — production image (deployed to Fly.io).
 # Build context: the cloud/ directory.
 #
 #   docker build -t fukurou-cloud cloud/
@@ -11,7 +11,7 @@ RUN npm ci --ignore-scripts
 COPY web/ ./
 RUN npm run build
 
-# 2. Server: Rust release binary (migrations are compiled into it)
+# 2. Server: Rust release binary (migrations and SQLite are compiled into it)
 FROM rust:1.100-slim AS server
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
@@ -24,11 +24,15 @@ FROM debian:trixie-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --no-create-home app
+ && useradd --system --uid 10001 --user-group --no-create-home app
 WORKDIR /app
 COPY --from=server /app/target/release/fukurou-cloud /app/fukurou-cloud
 COPY --from=web /web/build /app/web/build
+COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 ENV APP_ENV=production \
-    WEB_DIR=/app/web/build
-USER app
+    WEB_DIR=/app/web/build \
+    DATABASE_URL=sqlite:///data/fukurou.db
+# The entrypoint starts as root only to take ownership of the /data volume,
+# then drops to the unprivileged `app` user to run the server.
+ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["/app/fukurou-cloud"]
