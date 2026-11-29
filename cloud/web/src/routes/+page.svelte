@@ -90,4 +90,7 @@
 			</Card.Content>
 		</Card.Root>
 	{/if}
+	<footer class="text-muted-foreground text-center text-xs">
+		<a class="underline" href="/privacy">Privacy</a>
+	</footer>
 </main>

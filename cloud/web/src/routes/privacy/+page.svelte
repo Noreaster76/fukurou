@@ -1,0 +1,58 @@
+<svelte:head>
+	<title>Privacy · fukurō</title>
+</svelte:head>
+
+<main class="mx-auto flex max-w-2xl flex-col gap-4 p-4 py-10 leading-relaxed">
+	<h1 class="text-3xl font-semibold tracking-tight">Privacy</h1>
+	<p class="text-muted-foreground text-sm">Last updated 29 November 2026</p>
+
+	<p>
+		fukurō is a private, invitation-only website for watching a backyard nest-box camera. It is
+		run by its owner for themselves and the people they invite. This page explains what it stores
+		and why.
+	</p>
+
+	<h2 class="mt-4 text-xl font-semibold">What we store</h2>
+	<ul class="list-disc space-y-1 pl-6">
+		<li>
+			<strong>Your account:</strong> the email address you were invited with, your role, and — if you
+			sign in with Google — your name as Google reports it.
+		</li>
+		<li>
+			<strong>Sign-in activity:</strong> when you first signed in and were last active, plus a session
+			cookie that keeps you signed in. Sign-in codes are stored only in a scrambled (hashed) form and
+			expire after 10 minutes.
+		</li>
+		<li>
+			<strong>Nest-box footage:</strong> video clips and still images from the camera, which shows
+			only the inside of the nest box.
+		</li>
+	</ul>
+
+	<h2 class="mt-4 text-xl font-semibold">Google sign-in and Gmail</h2>
+	<p>
+		“Sign in with Google” is used only to confirm your email address. fukurō does not access your
+		Google account otherwise.
+	</p>
+	<p>
+		The site’s owner has separately allowed fukurō to <em>send</em> email from the owner’s Gmail
+		account (Google’s send-only permission), for sign-in codes, invitations and activity alerts.
+		fukurō cannot read anyone’s email. That permission is stored encrypted and can be revoked at
+		any time from the owner’s Google account settings.
+	</p>
+
+	<h2 class="mt-4 text-xl font-semibold">What we don’t do</h2>
+	<p>
+		No advertising, no analytics or tracking scripts, and no selling or sharing of your
+		information. Data is shared only with the services needed to run the site: Fly.io (hosting)
+		and Google (sign-in and sending email).
+	</p>
+
+	<h2 class="mt-4 text-xl font-semibold">Removing your data</h2>
+	<p>
+		Ask the person who invited you to remove your account; your access ends immediately, and your
+		details can be deleted on request.
+	</p>
+
+	<p class="mt-6"><a class="underline" href="/">← Back to fukurō</a></p>
+</main>

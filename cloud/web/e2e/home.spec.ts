@@ -85,3 +85,11 @@ test('admins see the email-sending panel and can send a test email', async ({ pa
 	const mail = await (await request.get(`/api/dev/outbox?to=${ADMIN}`)).json();
 	expect(mail.subject).toContain('test email');
 });
+
+test('the privacy page is public', async ({ page }) => {
+	await page.goto('/');
+	await page.getByRole('link', { name: 'Privacy' }).click();
+	await expect(page).toHaveURL('/privacy');
+	await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
+	await expect(page.getByText('send-only permission')).toBeVisible();
+});
