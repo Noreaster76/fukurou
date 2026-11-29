@@ -125,6 +125,30 @@ impl Gmail {
         Ok(())
     }
 
+    /// Forget the connected account. Returns its refresh token (decrypted),
+    /// so the caller can ask Google to revoke it; `None` if nothing was
+    /// connected.
+    pub async fn disconnect(&self) -> anyhow::Result<Option<(String, String)>> {
+        let row: Option<(String, String)> =
+            sqlx::query_as("DELETE FROM email_sender WHERE id = 1 RETURNING email, refresh_token_enc")
+                .fetch_optional(&self.db)
+                .await?;
+        *self.access.lock().await = None;
+        row.map(|(email, sealed)| Ok((email, self.keys.decrypt(&sealed)?))).transpose()
+    }
+
+    /// Tell Google to revoke a token (best effort: the stored copy is already
+    /// gone, so a failure here only leaves an unusable grant on Google's side
+    /// until the owner removes it in their Google account settings).
+    pub async fn revoke(&self, token: &str) {
+        let result = self.http.post("https://oauth2.googleapis.com/revoke").form(&[("token", token)]).send().await;
+        match result {
+            Ok(res) if res.status().is_success() => tracing::info!("Gmail permission revoked at Google"),
+            Ok(res) => tracing::warn!(status = %res.status(), "Google didn't confirm the revocation"),
+            Err(err) => tracing::warn!(%err, "couldn't reach Google to revoke the Gmail permission"),
+        }
+    }
+
     async fn access_token(&self) -> anyhow::Result<(String, String)> {
         let (sender, sealed): (String, String) =
             sqlx::query_as("SELECT email, refresh_token_enc FROM email_sender WHERE id = 1")
@@ -200,6 +224,22 @@ fn mime_message(from: &str, email: &Email) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[sqlx::test]
+    async fn gmail_connect_then_disconnect(db: SqlitePool) {
+        let gmail = Gmail::new(db.clone(), Keys::random(), "id".into(), "secret".into()).unwrap();
+        assert_eq!(gmail.disconnect().await.unwrap(), None);
+        gmail.connect("owner@gmail.com", "refresh-123", 1).await.ok();
+        // (connect needs a real user for the foreign key; insert one and retry)
+        sqlx::query("INSERT INTO app_user (id, email, role) VALUES (1, 'owner@gmail.com', 'admin')").execute(&db).await.unwrap();
+        gmail.connect("owner@gmail.com", "refresh-123", 1).await.unwrap();
+        assert_eq!(gmail.sender().await.unwrap().as_deref(), Some("owner@gmail.com"));
+        let stored: String = sqlx::query_scalar("SELECT refresh_token_enc FROM email_sender").fetch_one(&db).await.unwrap();
+        assert!(!stored.contains("refresh-123"), "stored encrypted");
+        let gone = gmail.disconnect().await.unwrap();
+        assert_eq!(gone, Some(("owner@gmail.com".into(), "refresh-123".into())));
+        assert_eq!(gmail.sender().await.unwrap(), None);
+    }
 
     fn email(to: &str, subject: &str) -> Email {
         Email { to: to.into(), subject: subject.into(), body: "Hoot 🦉".into() }

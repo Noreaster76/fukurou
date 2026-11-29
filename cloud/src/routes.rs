@@ -111,7 +111,8 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/auth/email/verify", post(email_login::verify))
         .route("/admin/email", get(email_login::admin_status))
         .route("/admin/email/test", post(email_login::admin_test))
-        .route("/admin/gmail/connect", get(auth::gmail_connect));
+        .route("/admin/gmail/connect", get(auth::gmail_connect))
+        .route("/admin/gmail/disconnect", post(email_login::admin_disconnect_gmail));
     if state.dev_login {
         tracing::warn!("DEV_LOGIN is on: /api/auth/dev-login signs anyone in by email");
         api = api
@@ -523,6 +524,7 @@ mod tests {
         assert_eq!(get(&app, "/api/admin/email", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
         assert_eq!(post_json(&app, "/api/admin/email/test", json!({}), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
         assert_eq!(get(&app, "/api/admin/gmail/connect", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&app, "/api/admin/gmail/disconnect", json!({}), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
 
         let admin = signed_in(&app, &db, "admin@example.com", "admin").await;
         let res = get(&app, "/api/admin/email", Some(&admin)).await;

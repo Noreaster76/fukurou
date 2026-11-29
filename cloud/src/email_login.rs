@@ -174,6 +174,25 @@ pub async fn admin_status(State(state): State<AppState>, auth: AuthSession) -> R
     Ok(Json(body).into_response())
 }
 
+/// POST /api/admin/gmail/disconnect — stop sending from the connected Gmail
+/// account and revoke the app's permission at Google.
+pub async fn admin_disconnect_gmail(State(state): State<AppState>, auth: AuthSession) -> Result<Response, AppError> {
+    let admin = match require_admin(&auth).await {
+        Ok(admin) => admin,
+        Err(denied) => return Ok(denied),
+    };
+    let Some(gmail) = state.gmail() else {
+        return Ok((StatusCode::CONFLICT, Json(json!({ "error": "email isn’t sent through Gmail here" }))).into_response());
+    };
+    let Some((sender, refresh_token)) = gmail.disconnect().await? else {
+        return Ok(Json(json!({ "status": "not-connected" })).into_response());
+    };
+    gmail.revoke(&refresh_token).await;
+    audit(&state.db, Some(admin.id), "email.disconnect_gmail", Some(&sender)).await?;
+    tracing::info!(user_id = admin.id, "Gmail disconnected");
+    Ok(Json(json!({ "status": "disconnected" })).into_response())
+}
+
 /// POST /api/admin/email/test — send a test message to the admin.
 pub async fn admin_test(State(state): State<AppState>, auth: AuthSession) -> Result<Response, AppError> {
     let admin = match require_admin(&auth).await {
