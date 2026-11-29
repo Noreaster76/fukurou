@@ -96,8 +96,14 @@ test('the privacy page is public', async ({ page }) => {
 
 test('the favicon is the owl emoji', async ({ page, request }) => {
 	await page.goto('/');
-	const href = await page.locator('link[rel="icon"]').getAttribute('href');
-	expect(href).toBeTruthy();
-	const svg = await (await request.get(href!)).text();
+	const href = (await page.locator('link[rel="icon"]').getAttribute('href')) ?? '';
+	// Vite inlines small assets as data: URLs; larger ones are files.
+	let svg: string;
+	if (href.startsWith('data:')) {
+		const [meta, data] = href.slice(5).split(',', 2);
+		svg = meta.endsWith(';base64') ? Buffer.from(data, 'base64').toString('utf8') : decodeURIComponent(data);
+	} else {
+		svg = await (await request.get(href)).text();
+	}
 	expect(svg).toContain('🦉');
 });
