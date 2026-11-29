@@ -93,3 +93,11 @@ test('the privacy page is public', async ({ page }) => {
 	await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
 	await expect(page.getByText('send-only permission')).toBeVisible();
 });
+
+test('the favicon is the owl emoji', async ({ page, request }) => {
+	await page.goto('/');
+	const href = await page.locator('link[rel="icon"]').getAttribute('href');
+	expect(href).toBeTruthy();
+	const svg = await (await request.get(href!)).text();
+	expect(svg).toContain('🦉');
+});
