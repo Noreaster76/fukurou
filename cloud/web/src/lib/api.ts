@@ -65,3 +65,9 @@ export async function sendTestEmail(): Promise<string | null> {
 }
 
 export const connectGmailUrl = '/api/admin/gmail/connect';
+
+/** Stop sending from the connected Gmail account (and revoke the grant). */
+export async function disconnectGmail(): Promise<string | null> {
+	const res = await postJson<{ error?: string }>('/api/admin/gmail/disconnect', {});
+	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
+}

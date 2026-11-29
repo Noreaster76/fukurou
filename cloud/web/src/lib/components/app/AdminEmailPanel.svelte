@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Admin-only: where the app's email comes from, and a test button.
-	import { connectGmailUrl, getEmailStatus, sendTestEmail, type EmailStatus } from '#lib/api.js';
+	import { connectGmailUrl, disconnectGmail, getEmailStatus, sendTestEmail, type EmailStatus } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 
@@ -11,6 +11,24 @@
 	$effect(() => {
 		getEmailStatus().then((s) => (status = s));
 	});
+
+	// Disconnecting is a two-click action: the first click asks to confirm.
+	let confirmingDisconnect = $state(false);
+
+	async function disconnect() {
+		if (!confirmingDisconnect) {
+			confirmingDisconnect = true;
+			return;
+		}
+		busy = true;
+		const error = await disconnectGmail();
+		confirmingDisconnect = false;
+		note = error
+			? `Disconnecting failed: ${error}`
+			: 'Gmail disconnected. Sign-in codes, invitations and alerts can’t be emailed until you connect again.';
+		status = await getEmailStatus();
+		busy = false;
+	}
 
 	async function test() {
 		busy = true;
@@ -43,6 +61,11 @@
 		{/if}
 		{#if status && (status.backend === 'log' || status.sender)}
 			<Button variant="outline" onclick={test} disabled={busy}>Send test email</Button>
+		{/if}
+		{#if status?.backend === 'gmail' && status.sender}
+			<Button variant={confirmingDisconnect ? 'destructive' : 'ghost'} onclick={disconnect} disabled={busy}>
+				{confirmingDisconnect ? 'Really disconnect?' : 'Disconnect Gmail'}
+			</Button>
 		{/if}
 	</Card.Footer>
 	{#if note}
