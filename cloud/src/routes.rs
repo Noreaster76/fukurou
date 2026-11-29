@@ -50,6 +50,8 @@ pub struct AppState {
     pub mailer: Mailer,
     pub email_start_limit: Arc<RateLimiter>,
     pub email_verify_limit: Arc<RateLimiter>,
+    /// Passkey (WebAuthn) settings: which site passkeys belong to.
+    pub webauthn: Arc<webauthn_rs::Webauthn>,
 }
 
 impl AppState {
@@ -77,6 +79,7 @@ impl AppState {
             mailer,
             email_start_limit: Arc::new(RateLimiter::new(10, fifteen_minutes)),
             email_verify_limit: Arc::new(RateLimiter::new(30, fifteen_minutes)),
+            webauthn: Arc::new(build_webauthn(config)?),
         })
     }
 
@@ -87,6 +90,19 @@ impl AppState {
             Mailer::Log(_) => None,
         }
     }
+}
+
+/// Passkeys are bound to the site's domain (the "relying party"), so a
+/// passkey made for fukurou.fly.dev only ever works there — phishing sites
+/// can't use it.
+fn build_webauthn(config: &Config) -> anyhow::Result<webauthn_rs::Webauthn> {
+    let origin = webauthn_rs::prelude::Url::parse(&config.public_url)?;
+    let rp_id = origin.host_str().ok_or_else(|| anyhow::anyhow!("PUBLIC_URL has no host"))?.to_owned();
+    Ok(webauthn_rs::WebauthnBuilder::new(&rp_id, &origin)?
+        .rp_name("fukurou")
+        // Locally the Vite dev server runs on another port of localhost.
+        .allow_any_port(!config.production)
+        .build()?)
 }
 
 pub fn router(state: AppState, config: &Config) -> Router {

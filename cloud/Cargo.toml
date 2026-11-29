@@ -25,6 +25,7 @@ tower-http = { version = "0.7.1", features = ["fs", "trace", "set-header", "comp
 tower-sessions = "0.15.0"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+webauthn-rs = { version = "0.6.2", features = ["danger-allow-state-serialisation"] }
 
 [dev-dependencies]
 http-body-util = "0.1.5"
