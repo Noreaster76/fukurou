@@ -405,6 +405,21 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 - Compile-time-checked SQL (`sqlx::query!` + committed `.sqlx/` metadata),
   2026-11-29.
 
+**Queued 2026-11-29 (from review)**
+1. **Motion-gated stills.** Instead of a still every 5 minutes regardless,
+   take the next still only if there's been motion since the last one (still
+   at most one per 5 minutes). A sleeping owl then yields a few stills, not a
+   near-identical one every 5 minutes. (Optionally later: compare images on
+   the Pi and skip near-duplicates.)
+2. **Separate views with navigation.** Routes for **Visits** (everyone),
+   **Profile** (everyone: name, alert settings, sign-out), and **Admin**
+   (admins: users, storage, email, passkeys/security), with a nav bar showing
+   only what each role may see — instead of stacking every panel on one page.
+3. **Browse visits by date and time.** A calendar (date picker) that marks
+   which days have visits (and how many), and within a day an hour-by-hour
+   strip showing when visits happened; plus pagination. Needs a small
+   "visit counts per day/hour" API. No typing raw dates.
+
 **Nice to have**
 - A "synced" badge for passkeys backed up to a password manager (WebAuthn's
   backup-state flag), so it's clear why a phone can use a passkey made on a
