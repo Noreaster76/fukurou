@@ -21,6 +21,13 @@ async function addVirtualAuthenticator(page: Page): Promise<() => Promise<void>>
 	};
 }
 
+/** Sign out and wait until it has really happened (navigating away too soon
+ * can cancel the sign-out request). */
+async function signOut(page: Page) {
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
+}
+
 test('an admin enrolls a passkey, then steps up with it in a new session', async ({ page }, testInfo) => {
 	const admin = `e2e-passkey-${testInfo.project.name}@example.com`;
 	const removeLaptop = await addVirtualAuthenticator(page);
@@ -28,6 +35,9 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 
 	const status = page.getByTestId('step-up-status');
 	await expect(status).toHaveText('Admin actions need a passkey. Add one to continue.');
+	// The suggested name uses the person and the device (e2e emails have no
+	// display name, so the email's first part stands in).
+	await expect(page.getByLabel('Add a passkey')).toHaveValue(/^E2e’s \S/);
 
 	// Enroll: counts as a step-up.
 	await page.getByLabel('Add a passkey').fill('Test key');
@@ -37,7 +47,7 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 	await expect(status).toContainText('Admin actions unlocked until');
 
 	// A fresh session starts locked…
-	await page.getByRole('button', { name: 'Sign out' }).click();
+	await signOut(page);
 	await page.goto(`/api/auth/dev-login?email=${admin}`);
 	await expect(status).toContainText('Admin actions are locked');
 
@@ -50,12 +60,12 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 	// In a locked session, Add first checks the existing passkey
 	// automatically. This device already holds that passkey, so enrolling it
 	// again is refused, with a plain-language message.
-	await page.getByRole('button', { name: 'Sign out' }).click();
+	await signOut(page);
 	await page.goto(`/api/auth/dev-login?email=${admin}`);
 	await expect(status).toContainText('Admin actions are locked');
 	await page.getByLabel('Add a passkey').fill('Duplicate');
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
-	await expect(page.getByTestId('security-note')).toHaveText('This device already has a passkey for fukurō.');
+	await expect(page.getByTestId('security-note')).toContainText('This device already has one of your fukurō passkeys');
 	await expect(status).toContainText('Admin actions unlocked until');
 
 	// A second device (another virtual authenticator) can be added while
