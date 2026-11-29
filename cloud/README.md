@@ -60,6 +60,18 @@ npm run test:e2e                # Playwright: real browser (desktop + phone)
 
 Playwright needs its browser once: `npx playwright install chromium`.
 
+## Alerts
+
+A brand-new visit alerts everyone who opted in for that camera (the Alerts
+card: **Email me** and/or **Notifications on this device**; off by
+default), at most **once per person per camera per rolling 24 hours** —
+later visits are counted and mentioned in the next alert. Links go to the
+visit (`/#visit-N`) and need a sign-in. Push uses Web Push with a VAPID key
+(`VAPID_PRIVATE_KEY` in `fly secrets`; make one with
+`fukurou-cloud generate-vapid-key`); subscriptions are accepted only for the
+major push services. On iPhone/iPad, notifications work once fukurō is added
+to the Home Screen (the site is an installable web app).
+
 ## Storage budget and pinning
 
 Clips and stills live in the bucket under a **budget** (default 10 GB;
@@ -168,6 +180,7 @@ HSTS), `PUBLIC_URL`, `WEB_DIR` — set in `fly.toml` `[env]`. Secrets go in
 `fly secrets`:
 
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — the Google Cloud OAuth client.
+- `VAPID_PRIVATE_KEY` — signs Web Push notifications (base64url P-256 key).
 - `APP_SECRET_KEY` — 32 random bytes, base64 (`openssl rand -base64 32`);
   losing it only means reconnecting Gmail.
 - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`,

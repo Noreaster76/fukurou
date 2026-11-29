@@ -392,6 +392,9 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   camera's burned-in clock.
 
 **Done**
+- Alerts (phase 3): email + Web Push, per person per camera, off by default,
+  one per rolling 24 h with a held-back count; installable web app with an
+  original owl icon; deployed 2026-11-29.
 - Storage budget (default 10 GB, admin-adjustable 1–1000 GB) with
   oldest-unpinned-first eviction at startup and hourly; anyone can pin; admin
   Storage panel, 2026-11-29.
