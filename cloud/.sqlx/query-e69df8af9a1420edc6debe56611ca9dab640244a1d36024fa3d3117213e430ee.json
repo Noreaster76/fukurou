@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE app_user SET role = 'admin', deactivated_at = NULL WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e69df8af9a1420edc6debe56611ca9dab640244a1d36024fa3d3117213e430ee"
+}

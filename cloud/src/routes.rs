@@ -172,7 +172,7 @@ fn security_headers() -> [(HeaderName, HeaderValue); 4] {
 
 /// GET /healthz: 200 if the app and its database are up, 503 otherwise.
 async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
-    match sqlx::query("SELECT 1").execute(&state.db).await {
+    match sqlx::query!("SELECT 1 AS one").fetch_one(&state.db).await {
         Ok(_) => (StatusCode::OK, Json(json!({ "status": "ok" }))),
         Err(err) => {
             tracing::error!(%err, "health check: database unreachable");

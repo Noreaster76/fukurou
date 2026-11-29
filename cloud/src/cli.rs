@@ -28,28 +28,24 @@ pub async fn create_admin(db: &SqlitePool, email: &str) -> anyhow::Result<String
     );
 
     let mut tx = db.begin().await?;
-    let existing: Option<i64> = sqlx::query_scalar("SELECT id FROM app_user WHERE lower(email) = ?")
-        .bind(&email)
+    let existing = sqlx::query_scalar!(r#"SELECT id AS "id!" FROM app_user WHERE lower(email) = ?"#, email)
         .fetch_optional(&mut *tx)
         .await?;
     let message = match existing {
         Some(id) => {
-            sqlx::query("UPDATE app_user SET role = 'admin', deactivated_at = NULL WHERE id = ?")
-                .bind(id)
+            sqlx::query!("UPDATE app_user SET role = 'admin', deactivated_at = NULL WHERE id = ?", id)
                 .execute(&mut *tx)
                 .await?;
             format!("{email} is now an active admin (existing user #{id})")
         }
         None => {
-            let id: i64 = sqlx::query_scalar("INSERT INTO app_user (email, role) VALUES (?, 'admin') RETURNING id")
-                .bind(&email)
+            let id = sqlx::query_scalar!(r#"INSERT INTO app_user (email, role) VALUES (?, 'admin') RETURNING id AS "id!""#, email)
                 .fetch_one(&mut *tx)
                 .await?;
             format!("invited {email} as admin (user #{id}); they can now sign in")
         }
     };
-    sqlx::query("INSERT INTO audit_log (action, target) VALUES ('cli.create_admin', ?)")
-        .bind(&email)
+    sqlx::query!("INSERT INTO audit_log (action, target) VALUES ('cli.create_admin', ?)", email)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
