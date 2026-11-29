@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id!\", c.code_hmac, c.attempts FROM login_code c JOIN app_user u ON u.id = c.user_id\n           WHERE lower(u.email) = ? AND u.deactivated_at IS NULL\n             AND c.used_at IS NULL AND c.expires_at > unixepoch()\n           ORDER BY c.id DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "login_code",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "code_hmac",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "login_code",
+            "name": "code_hmac"
+          }
+        }
+      },
+      {
+        "name": "attempts",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "login_code",
+            "name": "attempts"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "4f212cfb0f6653668ad064d8d604d60e75c8354c2b5edb73ef157e60f904852e"
+}

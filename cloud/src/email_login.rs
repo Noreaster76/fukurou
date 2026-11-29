@@ -45,18 +45,20 @@ pub async fn start(State(state): State<AppState>, headers: HeaderMap, Json(req):
     let answer = Json(json!({ "status": "sent-if-invited" })).into_response();
 
     let email = req.email.trim().to_lowercase();
-    let user: Option<(i64, String)> =
-        sqlx::query_as("SELECT id, email FROM app_user WHERE lower(email) = ? AND deactivated_at IS NULL")
-            .bind(&email)
-            .fetch_optional(&state.db)
-            .await?;
-    let Some((user_id, address)) = user else {
+    let user = sqlx::query!(
+        r#"SELECT id AS "id!", email FROM app_user WHERE lower(email) = ? AND deactivated_at IS NULL"#,
+        email,
+    )
+    .fetch_optional(&state.db)
+    .await?;
+    let Some(user) = user else {
         return Ok(answer);
     };
-    let recent: i64 = sqlx::query_scalar(
+    let (user_id, address) = (user.id, user.email);
+    let recent = sqlx::query_scalar!(
         "SELECT count(*) FROM login_code WHERE user_id = ? AND created_at > unixepoch() - 15 * 60",
+        user_id,
     )
-    .bind(user_id)
     .fetch_one(&state.db)
     .await?;
     if recent >= CODES_PER_USER_PER_15_MIN {
@@ -67,16 +69,15 @@ pub async fn start(State(state): State<AppState>, headers: HeaderMap, Json(req):
     let code = random_code();
     let mut tx = state.db.begin().await?;
     // Insert first to get the row ID the hash is bound to.
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO login_code (user_id, code_hmac, expires_at) VALUES (?, '', unixepoch() + ?) RETURNING id",
+    let id = sqlx::query_scalar!(
+        r#"INSERT INTO login_code (user_id, code_hmac, expires_at) VALUES (?, '', unixepoch() + ?) RETURNING id AS "id!""#,
+        user_id,
+        CODE_TTL_SECS,
     )
-    .bind(user_id)
-    .bind(CODE_TTL_SECS)
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query("UPDATE login_code SET code_hmac = ? WHERE id = ?")
-        .bind(state.keys.code_mac(id, &code))
-        .bind(id)
+    let mac = state.keys.code_mac(id, &code);
+    sqlx::query!("UPDATE login_code SET code_hmac = ? WHERE id = ?", mac, id)
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -121,28 +122,28 @@ pub async fn verify(
     let email = req.email.trim().to_lowercase();
     let code: String = req.code.chars().filter(char::is_ascii_digit).collect();
     // The user's newest code that's unused and unexpired.
-    let row: Option<(i64, String, i64)> = sqlx::query_as(
-        "SELECT c.id, c.code_hmac, c.attempts FROM login_code c JOIN app_user u ON u.id = c.user_id
-         WHERE lower(u.email) = ? AND u.deactivated_at IS NULL
-           AND c.used_at IS NULL AND c.expires_at > unixepoch()
-         ORDER BY c.id DESC LIMIT 1",
+    let row = sqlx::query!(
+        r#"SELECT c.id AS "id!", c.code_hmac, c.attempts FROM login_code c JOIN app_user u ON u.id = c.user_id
+           WHERE lower(u.email) = ? AND u.deactivated_at IS NULL
+             AND c.used_at IS NULL AND c.expires_at > unixepoch()
+           ORDER BY c.id DESC LIMIT 1"#,
+        email,
     )
-    .bind(&email)
     .fetch_optional(&state.db)
     .await?;
-    let Some((id, stored, attempts)) = row else {
+    let Some(row) = row else {
         return Ok(rejected);
     };
+    let (id, stored, attempts) = (row.id, row.code_hmac, row.attempts);
     if attempts >= MAX_GUESSES_PER_CODE {
         return Ok(rejected);
     }
-    sqlx::query("UPDATE login_code SET attempts = attempts + 1 WHERE id = ?").bind(id).execute(&state.db).await?;
+    sqlx::query!("UPDATE login_code SET attempts = attempts + 1 WHERE id = ?", id).execute(&state.db).await?;
     if code.len() != 6 || !state.keys.code_matches(id, &code, &stored) {
         return Ok(rejected);
     }
     // Spend the code (only if nobody else spent it a moment ago).
-    let spent = sqlx::query("UPDATE login_code SET used_at = unixepoch() WHERE id = ? AND used_at IS NULL")
-        .bind(id)
+    let spent = sqlx::query!("UPDATE login_code SET used_at = unixepoch() WHERE id = ? AND used_at IS NULL", id)
         .execute(&state.db)
         .await?;
     if spent.rows_affected() != 1 {

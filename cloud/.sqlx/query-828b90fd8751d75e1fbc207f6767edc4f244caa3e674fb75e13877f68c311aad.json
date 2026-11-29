@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE login_code SET code_hmac = ? WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "828b90fd8751d75e1fbc207f6767edc4f244caa3e674fb75e13877f68c311aad"
+}
