@@ -377,6 +377,20 @@ Phases 1 and (most of) 2 can be built and tested with no access to the home
 hardware: the relay can be developed against recorded sample clips.
 Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 
+## Queue
+
+**Next up**
+- Admin passkeys (second factor for admins), then the admin invite pages.
+- Database backups: Litestream to object storage (needs the bucket: Tigris
+  vs. R2).
+
+**Nice to have**
+- Light / dark / system theme switch (shadcn already ships a dark palette; a
+  small in-house toggle rather than mode-watcher, whose inline script our CSP
+  would block).
+- Compile-time-checked SQL (`sqlx::query!` + `cargo sqlx prepare`) instead of
+  runtime-checked queries.
+
 ## Open questions
 
 1. **Detection**: how well a COCO-trained `bird` detector sees an owl from
