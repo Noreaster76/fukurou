@@ -17,3 +17,6 @@ config/*
 
 # Logs
 *.log
+
+# Relay state (queue, visit tracker)
+relay-state/

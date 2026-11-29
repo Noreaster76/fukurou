@@ -28,3 +28,24 @@ services:
       # Authenticated UI: the one to use from other devices on the LAN.
       - "8971:8971"
       # go2rtc's RTSP restream (:8554) is internal to the container; not published.
+
+  # Uploads visits (clips and stills) to the fukurou cloud app. Opt-in: on
+  # the Pi, `.env` sets COMPOSE_PROFILES=relay. Needs FUKUROU_CLOUD_URL and
+  # FUKUROU_DEVICE_TOKEN in `.env`. Talks to Frigate over this private Docker
+  # network and only makes outbound requests to the cloud.
+  relay:
+    profiles: ["relay"]
+    container_name: fukurou-relay
+    build: ./relay
+    restart: unless-stopped
+    depends_on:
+      - frigate
+    environment:
+      FRIGATE_URL: http://frigate:5000
+      FRIGATE_CAMERA: owl_box
+      FUKUROU_CLOUD_URL: ${FUKUROU_CLOUD_URL:-}
+      FUKUROU_DEVICE_TOKEN: ${FUKUROU_DEVICE_TOKEN:-}
+      RELAY_MIN_MOTION: ${RELAY_MIN_MOTION:-1}
+    volumes:
+      # Queue and visit state (survives restarts).
+      - ${FUKUROU_RELAY_STATE_DIR:-./relay-state}:/data
