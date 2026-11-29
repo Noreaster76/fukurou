@@ -263,10 +263,12 @@ pub async fn google_start(State(state): State<AppState>, session: Session) -> Re
 }
 
 /// GET /api/admin/gmail/connect — an admin grants send-only Gmail access.
+/// A browser navigation, so a missing step-up sends them home to do it.
 pub async fn gmail_connect(State(state): State<AppState>, auth: AuthSession, session: Session) -> Result<Response, AppError> {
-    let admin = match require_admin(&auth).await {
+    let admin = match crate::passkeys::stepped_up_admin(&auth, &session, &state.db).await {
         Ok(admin) => admin,
-        Err(denied) => return Ok(denied),
+        Err(Ok(_)) => return Ok(Redirect::to("/?step_up=required").into_response()),
+        Err(Err(denied)) => return Ok(denied),
     };
     let Some(google) = &state.google else {
         return Ok(not_found());

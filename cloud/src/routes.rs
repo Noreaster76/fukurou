@@ -549,6 +549,12 @@ mod tests {
         assert_eq!(post_json(&app, "/api/admin/gmail/disconnect", json!({}), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
 
         let admin = signed_in(&app, &db, "admin@example.com", "admin").await;
+        // Changing email settings needs a passkey step-up first.
+        let res = post_json(&app, "/api/admin/gmail/disconnect", json!({}), Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        assert!(res.body.contains(r#""step_up":"enroll""#), "{}", res.body);
+        let res = get(&app, "/api/admin/gmail/connect", Some(&admin)).await;
+        assert_eq!(res.headers[header::LOCATION], "/?step_up=required");
         let res = get(&app, "/api/admin/email", Some(&admin)).await;
         assert_eq!(res.status, StatusCode::OK);
         assert_eq!(res.body, r#"{"backend":"log","sender":null}"#);

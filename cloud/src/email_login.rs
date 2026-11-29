@@ -177,8 +177,12 @@ pub async fn admin_status(State(state): State<AppState>, auth: AuthSession) -> R
 
 /// POST /api/admin/gmail/disconnect — stop sending from the connected Gmail
 /// account and revoke the app's permission at Google.
-pub async fn admin_disconnect_gmail(State(state): State<AppState>, auth: AuthSession) -> Result<Response, AppError> {
-    let admin = match require_admin(&auth).await {
+pub async fn admin_disconnect_gmail(
+    State(state): State<AppState>,
+    auth: AuthSession,
+    session: tower_sessions::Session,
+) -> Result<Response, AppError> {
+    let admin = match crate::passkeys::require_stepped_up_admin(&auth, &session, &state.db).await {
         Ok(admin) => admin,
         Err(denied) => return Ok(denied),
     };
