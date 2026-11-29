@@ -23,7 +23,8 @@ pub const VIEW_URL_TTL: Duration = Duration::from_secs(60 * 60);
 #[derive(Clone)]
 pub enum Storage {
     S3(Arc<S3>),
-    /// In-memory stand-in: object key → size in bytes.
+    /// In-memory stand-in: object key → size in bytes (tests).
+    #[cfg_attr(not(test), allow(dead_code))]
     Fake(Arc<Mutex<HashMap<String, u64>>>),
 }
 
@@ -51,6 +52,7 @@ impl Storage {
         Ok(Some(Storage::S3(Arc::new(S3 { bucket, credentials: Credentials::new(key, secret), http }))))
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn fake() -> Self {
         Storage::Fake(Arc::default())
     }

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO visit (camera_id, visit_key, started_at, ended_at, label) VALUES (?, ?, ?, ?, ?)\n           ON CONFLICT (camera_id, visit_key) DO UPDATE SET\n             ended_at = COALESCE(excluded.ended_at, visit.ended_at),\n             label = COALESCE(excluded.label, visit.label)\n           RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "71b713faeae144da6216a1e565dcafa7dead279461bcecc33f6770012ae656ce"
+}

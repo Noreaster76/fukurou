@@ -445,6 +445,12 @@ pub async fn require_same_origin(State(state): State<AppState>, req: Request, ne
     if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
         return next.run(req).await;
     }
+    // The device API authenticates with a bearer token, never cookies, so a
+    // malicious site can't ride on a browser's session there.
+    let path = req.extensions().get::<axum::extract::OriginalUri>().map_or(req.uri().path(), |u| u.0.path());
+    if path.starts_with("/api/device/") {
+        return next.run(req).await;
+    }
     let headers = req.headers();
     let allowed = match headers.get(header::ORIGIN) {
         Some(origin) => state.allowed_origins.iter().any(|o| origin == o),

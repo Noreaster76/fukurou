@@ -10,6 +10,7 @@ mod cli;
 mod config;
 mod crypto;
 mod device;
+mod device_api;
 mod email;
 mod email_login;
 mod passkeys;

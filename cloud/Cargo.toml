@@ -20,7 +20,7 @@ serde_json = "1.0.154"
 sha2 = "0.11.2"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros", "migrate", "time", "uuid"] }
 subtle = "2.6.1"
-time = { version = "0.3.55", features = ["serde"] }
+time = { version = "0.3.55", features = ["formatting", "macros", "parsing", "serde"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal"] }
 tower-http = { version = "0.7.1", features = ["fs", "trace", "set-header", "compression-gzip"] }
 tower-sessions = "0.15.0"

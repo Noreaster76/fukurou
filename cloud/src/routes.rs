@@ -29,7 +29,7 @@ use tower_http::{
 use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite, cookie::time::Duration};
 
 use crate::{
-    admin_users,
+    admin_users, device_api,
     auth::{self, Backend, Google},
     config::{Config, EmailBackend},
     crypto::Keys,
@@ -146,7 +146,10 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/admin/users", get(admin_users::list).post(admin_users::invite))
         .route("/admin/users/{id}/role", post(admin_users::set_role))
         .route("/admin/users/{id}/deactivate", post(admin_users::deactivate))
-        .route("/admin/users/{id}/reactivate", post(admin_users::reactivate));
+        .route("/admin/users/{id}/reactivate", post(admin_users::reactivate))
+        .route("/device/visits", post(device_api::upsert_visit))
+        .route("/device/uploads", post(device_api::upload_url))
+        .route("/device/media", post(device_api::register_media));
     if state.dev_login {
         tracing::warn!("DEV_LOGIN is on: /api/auth/dev-login signs anyone in by email");
         api = api
@@ -789,5 +792,94 @@ mod tests {
         let new_admin = sign_in_as(&app, "viewer@example.com", true).await;
         let res = post_json(&app, "/api/admin/users/99/deactivate", json!({}), Some(&new_admin)).await;
         assert_eq!(res.status, StatusCode::NOT_FOUND);
+    }
+
+
+    // --- Device API -----------------------------------------------------------
+
+    /// App, storage handle, and a device token for camera "owl-box".
+    async fn device_app(db: SqlitePool) -> (Router, Storage, String) {
+        let config = test_config();
+        let state = AppState::new(db.clone(), &config).unwrap();
+        let storage = state.storage.clone().unwrap();
+        crate::device::create_camera(&db, "owl-box", "Owl box").await.unwrap();
+        let token = crate::device::issue_token(&db, "owl-box").await.unwrap();
+        (router(state, &config), storage, token)
+    }
+
+    /// POST JSON as a device: bearer token, no cookies, no Origin.
+    async fn device_post(app: &Router, path: &str, token: &str, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+        let req = Request::post(path)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let res = send(app, req).await;
+        (res.status, serde_json::from_str(&res.body).unwrap_or(json!({ "raw": res.body })))
+    }
+
+    #[sqlx::test]
+    async fn device_uploads_a_clip_for_a_visit(db: SqlitePool) {
+        let (app, storage, token) = device_app(db.clone()).await;
+        let (status, v) = device_post(&app, "/api/device/visits", &token,
+            json!({ "visit_key": "v1", "started_at": "2026-11-29T21:42:00-05:00", "label": "bird" })).await;
+        assert_eq!(status, StatusCode::OK, "{v}");
+        let visit_id = v["visit_id"].as_i64().unwrap();
+
+        let (status, up) = device_post(&app, "/api/device/uploads", &token, json!({ "visit_key": "v1", "kind": "arrival_clip" })).await;
+        assert_eq!(status, StatusCode::OK, "{up}");
+        let key = up["object_key"].as_str().unwrap().to_owned();
+        assert!(key.starts_with(&format!("cameras/owl-box/visits/{visit_id}/arrival_clip-")) && key.ends_with(".mp4"), "{key}");
+        assert_eq!(up["content_type"], "video/mp4");
+        assert!(up["upload_url"].as_str().unwrap().contains(&key));
+
+        // Registering before uploading fails…
+        let media = json!({ "visit_key": "v1", "kind": "arrival_clip", "object_key": key, "captured_at": "2026-11-30T02:42:05Z" });
+        let (status, _) = device_post(&app, "/api/device/media", &token, media.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        // …after uploading it's recorded, once.
+        storage.fake_put(&key, 25_000_000);
+        assert_eq!(device_post(&app, "/api/device/media", &token, media.clone()).await.0, StatusCode::CREATED);
+        assert_eq!(device_post(&app, "/api/device/media", &token, media).await.0, StatusCode::OK);
+        let (bytes, started): (i64, String) =
+            sqlx::query_as("SELECT m.bytes, v.started_at FROM media m JOIN visit v ON v.id = m.visit_id").fetch_one(&db).await.unwrap();
+        assert_eq!(bytes, 25_000_000);
+        assert_eq!(started, "2026-11-30T02:42:00.000Z", "times are stored in UTC");
+
+        // Ending the visit later keeps the label.
+        device_post(&app, "/api/device/visits", &token, json!({ "visit_key": "v1", "started_at": "2026-11-30T02:42:00Z", "ended_at": "2026-11-30T03:12:00Z" })).await;
+        let (ended, label): (Option<String>, Option<String>) = sqlx::query_as("SELECT ended_at, label FROM visit").fetch_one(&db).await.unwrap();
+        assert_eq!((ended.as_deref(), label.as_deref()), (Some("2026-11-30T03:12:00.000Z"), Some("bird")));
+    }
+
+    #[sqlx::test]
+    async fn device_api_rejects_bad_tokens_foreign_keys_and_oversized_files(db: SqlitePool) {
+        let (app, storage, token) = device_app(db.clone()).await;
+        let visit = json!({ "visit_key": "v1", "started_at": "2026-11-30T02:42:00Z" });
+        assert_eq!(device_post(&app, "/api/device/visits", "fkd_nope", visit.clone()).await.0, StatusCode::UNAUTHORIZED);
+        assert_eq!(device_post(&app, "/api/device/visits", &token, json!({ "visit_key": "v1", "started_at": "yesterday" })).await.0, StatusCode::BAD_REQUEST);
+        device_post(&app, "/api/device/visits", &token, visit).await;
+
+        // A key outside this visit's prefix is refused, even if it exists.
+        storage.fake_put("cameras/other/visits/1/arrival_clip-x.mp4", 10);
+        let (status, _) = device_post(&app, "/api/device/media", &token, json!({ "visit_key": "v1", "kind": "arrival_clip",
+            "object_key": "cameras/other/visits/1/arrival_clip-x.mp4", "captured_at": "2026-11-30T02:42:00Z" })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        // Oversized stills are refused and deleted.
+        let (_, up) = device_post(&app, "/api/device/uploads", &token, json!({ "visit_key": "v1", "kind": "still" })).await;
+        let key = up["object_key"].as_str().unwrap().to_owned();
+        storage.fake_put(&key, 6 * 1024 * 1024);
+        let (status, _) = device_post(&app, "/api/device/media", &token, json!({ "visit_key": "v1", "kind": "still",
+            "object_key": key, "captured_at": "2026-11-30T02:42:00Z" })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(storage.size(&key).await.unwrap(), None, "deleted");
+
+        // Uploads for an unknown visit are refused.
+        let (status, _) = device_post(&app, "/api/device/uploads", &token, json!({ "visit_key": "nope", "kind": "still" })).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        // A revoked token stops working.
+        crate::device::revoke_tokens(&db, "owl-box").await.unwrap();
+        assert_eq!(device_post(&app, "/api/device/uploads", &token, json!({ "visit_key": "v1", "kind": "still" })).await.0, StatusCode::UNAUTHORIZED);
     }
 }
