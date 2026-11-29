@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM email_sender WHERE id = 1 RETURNING email, refresh_token_enc",
+  "describe": {
+    "columns": [
+      {
+        "name": "email",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "email_sender",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "refresh_token_enc",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "email_sender",
+            "name": "refresh_token_enc"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "a25b261281daaf2158bed451aa45e5245bc3414e55d1960f909cd1405da50d1d"
+}

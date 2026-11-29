@@ -106,20 +106,21 @@ impl Gmail {
 
     /// Which Gmail address mail is sent from, if one is connected.
     pub async fn sender(&self) -> anyhow::Result<Option<String>> {
-        Ok(sqlx::query_scalar("SELECT email FROM email_sender WHERE id = 1").fetch_optional(&self.db).await?)
+        Ok(sqlx::query_scalar!("SELECT email FROM email_sender WHERE id = 1").fetch_optional(&self.db).await?)
     }
 
     /// Store (or replace) the connected Gmail account.
     pub async fn connect(&self, email: &str, refresh_token: &str, by_user_id: i64) -> anyhow::Result<()> {
-        sqlx::query(
+        let sealed = self.keys.encrypt(refresh_token)?;
+        sqlx::query!(
             "INSERT INTO email_sender (id, email, refresh_token_enc, connected_by_user_id) VALUES (1, ?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET email = excluded.email, refresh_token_enc = excluded.refresh_token_enc,
                connected_by_user_id = excluded.connected_by_user_id,
                connected_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            email,
+            sealed,
+            by_user_id,
         )
-        .bind(email)
-        .bind(self.keys.encrypt(refresh_token)?)
-        .bind(by_user_id)
         .execute(&self.db)
         .await?;
         *self.access.lock().await = None;
@@ -130,12 +131,11 @@ impl Gmail {
     /// so the caller can ask Google to revoke it; `None` if nothing was
     /// connected.
     pub async fn disconnect(&self) -> anyhow::Result<Option<(String, String)>> {
-        let row: Option<(String, String)> =
-            sqlx::query_as("DELETE FROM email_sender WHERE id = 1 RETURNING email, refresh_token_enc")
-                .fetch_optional(&self.db)
-                .await?;
+        let row = sqlx::query!("DELETE FROM email_sender WHERE id = 1 RETURNING email, refresh_token_enc")
+            .fetch_optional(&self.db)
+            .await?;
         *self.access.lock().await = None;
-        row.map(|(email, sealed)| Ok((email, self.keys.decrypt(&sealed)?))).transpose()
+        row.map(|r| Ok((r.email, self.keys.decrypt(&r.refresh_token_enc)?))).transpose()
     }
 
     /// Tell Google to revoke a token (best effort: the stored copy is already
@@ -151,11 +151,11 @@ impl Gmail {
     }
 
     async fn access_token(&self) -> anyhow::Result<(String, String)> {
-        let (sender, sealed): (String, String) =
-            sqlx::query_as("SELECT email, refresh_token_enc FROM email_sender WHERE id = 1")
-                .fetch_optional(&self.db)
-                .await?
-                .ok_or_else(|| anyhow!("no Gmail account connected (an admin must connect one)"))?;
+        let row = sqlx::query!("SELECT email, refresh_token_enc FROM email_sender WHERE id = 1")
+            .fetch_optional(&self.db)
+            .await?
+            .ok_or_else(|| anyhow!("no Gmail account connected (an admin must connect one)"))?;
+        let (sender, sealed) = (row.email, row.refresh_token_enc);
         let mut cached = self.access.lock().await;
         if let Some((token, expires)) = cached.as_ref() {
             if Instant::now() < *expires {

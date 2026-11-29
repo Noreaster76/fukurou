@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO email_sender (id, email, refresh_token_enc, connected_by_user_id) VALUES (1, ?, ?, ?)\n             ON CONFLICT (id) DO UPDATE SET email = excluded.email, refresh_token_enc = excluded.refresh_token_enc,\n               connected_by_user_id = excluded.connected_by_user_id,\n               connected_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "9e9b315c4c4630c1a6e3d69b4638081eade6a93ccd86d27c01e68243b2ea714d"
+}
