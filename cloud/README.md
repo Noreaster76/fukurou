@@ -117,9 +117,14 @@ Lost an admin's passkey? `reset-passkeys you@example.com` (same way) removes
 all of their passkeys; the next admin action walks them through enrolling a
 new one.
 
+Day to day, admins manage people at **/admin/users** ("Manage users" on the
+home page): invite (optionally emailing an invitation), switch roles,
+deactivate or reactivate. Changes need a passkey check; nobody can deactivate
+themselves, and the last admin can't be demoted or removed.
+
 Locally (never in production), `DEV_LOGIN=1` enables
-`/api/auth/dev-login?email=…`, a Google-free sign-in used by the Playwright
-tests.
+`/api/auth/dev-login?email=…`, a Google-free sign-in used by the tests
+(`&step_up=1` also marks the session as passkey-checked).
 
 ## Deploy
 

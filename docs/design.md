@@ -380,10 +380,13 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 ## Queue
 
 **Next up**
-- Admin invite pages (list users by last activity, invite, deactivate,
-  change role), behind the passkey step-up.
+- Phase 2: clips — the Pi relay, device API, uploads to the Tigris bucket,
+  and the visit list in the portal.
 
 **Done**
+- Admin user management (/admin/users): list by last activity, invite (with
+  optional email), change role, deactivate/reactivate; passkey step-up for
+  changes; last-admin and self-removal guards, 2026-11-29.
 - Database backups: Litestream → Tigris, 1-minute sync, daily snapshots, 30
   days' point-in-time history; restore tested (identical tables), 2026-11-29.
 - Admin passkeys with step-up (12 h per session) for admin actions;
