@@ -1,3 +1,192 @@
+//! fukurō relay: runs on the Pi next to Frigate.
+//!
+//! Every POLL seconds:
+//!  1. ask Frigate which motion recordings exist since last time;
+//!  2. let the tracker turn them into visit actions (start, stills, clips, end);
+//!  3. append those to a job queue saved on disk;
+//!  4. work through the queue in order — fetching clips/stills from Frigate
+//!     and uploading them via the cloud's device API — retrying failures with
+//!     backoff, so network outages and restarts lose nothing.
+//!
+//! It only ever makes outbound requests: to Frigate (local) and the cloud.
+
+mod cloud;
+mod frigate;
 mod tracker;
 
-fn main() {}
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::Context;
+use serde::{Deserialize, Serialize};
+use tracing_subscriber::EnvFilter;
+
+use cloud::{Cloud, Kind};
+use frigate::Frigate;
+use tracker::{Action, Settings, Tracker};
+
+/// A job that keeps failing is dropped after this many tries (≈ a day with
+/// backoff capped at 10 minutes), so one bad item can't block the queue.
+const MAX_ATTEMPTS: u32 = 150;
+
+#[derive(Serialize, Deserialize)]
+struct Job {
+    action: Action,
+    attempts: u32,
+    /// Don't retry before this time (Unix seconds).
+    not_before: f64,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct State {
+    tracker: Tracker,
+    queue: VecDeque<Job>,
+}
+
+impl State {
+    fn load(path: &Path) -> anyhow::Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(text) => serde_json::from_str(&text).context("reading the relay state file"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(State::default()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Write atomically (temp file + rename), so a crash can't corrupt it.
+    fn save(&self, path: &Path) -> anyhow::Result<()> {
+        let tmp = path.with_extension("tmp");
+        std::fs::write(&tmp, serde_json::to_vec_pretty(self)?)?;
+        std::fs::rename(&tmp, path)?;
+        Ok(())
+    }
+}
+
+struct Config {
+    frigate_url: String,
+    camera: String,
+    cloud_url: String,
+    token: String,
+    state_path: PathBuf,
+    poll: Duration,
+    min_motion: i64,
+}
+
+fn env(key: &str) -> anyhow::Result<String> {
+    std::env::var(key).with_context(|| format!("{key} is not set"))
+}
+
+impl Config {
+    fn from_env() -> anyhow::Result<Self> {
+        Ok(Self {
+            frigate_url: std::env::var("FRIGATE_URL").unwrap_or_else(|_| "http://frigate:5000".into()),
+            camera: std::env::var("FRIGATE_CAMERA").unwrap_or_else(|_| "owl_box".into()),
+            cloud_url: env("FUKUROU_CLOUD_URL")?,
+            token: env("FUKUROU_DEVICE_TOKEN")?,
+            state_path: std::env::var("RELAY_STATE").unwrap_or_else(|_| "/data/relay-state.json".into()).into(),
+            poll: Duration::from_secs(std::env::var("RELAY_POLL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(15)),
+            min_motion: std::env::var("RELAY_MIN_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(1),
+        })
+    }
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()
+}
+
+#[tokio::main]
+async fn main() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+    let config = Config::from_env()?;
+    let frigate = Frigate::new(&config.frigate_url, &config.camera)?;
+    let cloud = Cloud::new(&config.cloud_url, &config.token)?;
+    let settings = Settings { camera: config.camera.clone(), min_motion: config.min_motion, gap: tracker::GAP_SECS };
+
+    let mut state = State::load(&config.state_path)?;
+    if state.tracker.seen_until == 0.0 {
+        // First run: start from now rather than uploading all past footage.
+        state.tracker.seen_until = now();
+        state.save(&config.state_path)?;
+    }
+    tracing::info!(camera = config.camera, queued = state.queue.len(), "relay started");
+
+    let mut tick = tokio::time::interval(config.poll);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
+    loop {
+        tokio::select! {
+            _ = tick.tick() => {}
+            _ = sigterm.recv() => break,
+            _ = tokio::signal::ctrl_c() => break,
+        }
+        if let Err(err) = poll_once(&frigate, &settings, &mut state).await {
+            tracing::warn!(err = format!("{err:#}"), "couldn't read from Frigate; will retry");
+        }
+        state.save(&config.state_path)?;
+        work_queue(&frigate, &cloud, &mut state, &config.state_path).await?;
+    }
+    state.save(&config.state_path)?;
+    tracing::info!("relay stopped");
+    Ok(())
+}
+
+/// Read new segments from Frigate and queue the tracker's actions.
+async fn poll_once(frigate: &Frigate, settings: &Settings, state: &mut State) -> anyhow::Result<()> {
+    let now = now();
+    // Ask for a little history too: segments appear only once complete.
+    let segments = frigate.segments(state.tracker.seen_until - 60.0, now).await?;
+    for action in state.tracker.observe(settings, &segments, now) {
+        tracing::info!(?action, "queued");
+        state.queue.push_back(Job { action, attempts: 0, not_before: 0.0 });
+    }
+    Ok(())
+}
+
+/// Run queued jobs in order until one fails or isn't due yet.
+async fn work_queue(frigate: &Frigate, cloud: &Cloud, state: &mut State, path: &Path) -> anyhow::Result<()> {
+    while let Some(job) = state.queue.front_mut() {
+        if job.not_before > now() {
+            break;
+        }
+        match run(frigate, cloud, &job.action).await {
+            Ok(()) => {
+                state.queue.pop_front();
+            }
+            Err(err) => {
+                job.attempts += 1;
+                let backoff = (10.0 * 2f64.powi(job.attempts.min(6) as i32)).min(600.0);
+                job.not_before = now() + backoff;
+                tracing::warn!(err = format!("{err:#}"), attempts = job.attempts, retry_in_secs = backoff, action = ?job.action, "job failed");
+                if job.attempts >= MAX_ATTEMPTS {
+                    tracing::error!(action = ?job.action, "giving up on job after {MAX_ATTEMPTS} attempts");
+                    state.queue.pop_front();
+                } else {
+                    state.save(path)?;
+                    break;
+                }
+            }
+        }
+        state.save(path)?;
+    }
+    Ok(())
+}
+
+async fn run(frigate: &Frigate, cloud: &Cloud, action: &Action) -> anyhow::Result<()> {
+    match action {
+        Action::StartVisit { key, start } => cloud.upsert_visit(key, *start, None, None).await,
+        Action::Still { key, at } => cloud.upload(key, Kind::Still, frigate.still(*at).await?, *at).await,
+        Action::ArrivalClip { key, from, to } => cloud.upload(key, Kind::ArrivalClip, frigate.clip(*from, *to).await?, *from).await,
+        Action::DepartureClip { key, from, to } => {
+            cloud.upload(key, Kind::DepartureClip, frigate.clip(*from, *to).await?, *from).await
+        }
+        Action::EndVisit { key, start, end } => {
+            let label = frigate.label(*start, *end).await.unwrap_or_else(|err| {
+                tracing::warn!(err = format!("{err:#}"), "couldn't read detection labels");
+                None
+            });
+            cloud.upsert_visit(key, *start, Some(*end), label.as_deref()).await
+        }
+    }
+}

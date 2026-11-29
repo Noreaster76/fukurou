@@ -148,11 +148,6 @@ impl Tracker {
         }
         actions.push(Action::EndVisit { key: open.key, start: open.start, end: open.last_end });
     }
-
-    /// Is a visit in progress?
-    pub fn is_open(&self) -> bool {
-        self.open.is_some()
-    }
 }
 
 #[cfg(test)]
@@ -202,7 +197,7 @@ mod tests {
         // After the 2-minute gap it ends; no departure clip for a short visit.
         let a = t.observe(&settings(), &[], 1150.0);
         assert_eq!(a, [Action::EndVisit { key: "owl_box-1000".into(), start: 1000.0, end: 1030.0 }]);
-        assert!(!t.is_open());
+        assert!(t.open.is_none());
     }
 
     #[test]
