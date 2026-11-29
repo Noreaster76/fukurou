@@ -17,7 +17,39 @@ test('signed-in people see visits, newest first', async ({ page }, testInfo) => 
 	const visit = page.getByTestId('visit').filter({ hasText: `Test box ${testInfo.project.name}` });
 	await expect(visit).toBeVisible();
 	await expect(visit).toContainText('30 minutes · bird');
-	await expect(visit).toContainText('No clips or stills yet.');
+	await expect(visit).toContainText('No clips or stills (older ones are removed to save space unless pinned).');
+});
+
+test('anyone signed in can pin a still, and it stays pinned', async ({ page }, testInfo) => {
+	const slug = `e2e-pin-${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', 'Pin box ${testInfo.project.name}')`);
+	sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at)
+	     SELECT id, 'v-${slug}', '2098-06-01T12:00:00.000Z' FROM camera WHERE slug = '${slug}'`);
+	sql(`INSERT OR IGNORE INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)
+	     SELECT v.id, 'still', 'e2e/${slug}.jpg', 'image/jpeg', 1000, '2098-06-01T12:00:02.000Z'
+	     FROM visit v WHERE v.visit_key = 'v-${slug}'`);
+
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	const visit = page.getByTestId('visit').filter({ hasText: `Pin box ${testInfo.project.name}` });
+	await visit.getByRole('button', { name: /Pin/ }).click();
+	await expect(visit.getByRole('button', { name: /Pinned/ })).toHaveAttribute('aria-pressed', 'true');
+	await page.reload();
+	await expect(visit.getByRole('button', { name: /Pinned/ })).toBeVisible();
+	await visit.getByRole('button', { name: /Pinned/ }).click();
+	await expect(visit.getByRole('button', { name: '📌 Pin' })).toBeVisible();
+});
+
+test('admins see storage use and can change the budget', async ({ page }, testInfo) => {
+	// The budget is one global setting and projects run in parallel, so each
+	// sets its own value and checks only that (no assumption about the start).
+	const budget = testInfo.project.name === 'phone' ? '30' : '25';
+	await page.goto(`/api/auth/dev-login?email=e2e-users-${testInfo.project.name}@example.com&step_up=1`);
+	await expect(page.getByTestId('storage-usage')).toContainText('GB used');
+	await page.getByLabel('Budget (GB)').fill(budget);
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByTestId('storage-note')).toHaveText('Budget saved.');
+	// The save's own response shows its value, whatever the other project does after.
+	await expect(page.getByTestId('storage-usage')).toContainText(`of ${budget}.0 GB used`);
 });
 
 test('signed-out visitors see no visits', async ({ page }) => {
