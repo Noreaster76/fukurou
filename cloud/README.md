@@ -60,6 +60,15 @@ npm run test:e2e                # Playwright: real browser (desktop + phone)
 
 Playwright needs its browser once: `npx playwright install chromium`.
 
+## Storage budget and pinning
+
+Clips and stills live in the bucket under a **budget** (default 10 GB;
+admins change it in the Storage panel, 1–1000 GB). At startup and hourly the
+server deletes the **oldest unpinned** media until usage fits
+(`src/retention.rs`); visits stay listed even when their media are gone.
+Anyone signed in can **pin** a clip or still to keep it forever; if pins
+alone exceed the budget, nothing pinned is deleted and admins see a warning.
+
 ## Backups (Litestream)
 
 The server runs under [Litestream](https://litestream.io) (`litestream.yml`,

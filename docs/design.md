@@ -380,7 +380,6 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 ## Queue
 
 **Next up**
-- Storage budget (oldest-first eviction beyond 10 GB) and pinning.
 - Tune motion so empty-box light changes don't make visits (`RELAY_MIN_MOTION`,
   Frigate motion settings), watching real data.
 
@@ -393,6 +392,9 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   camera's burned-in clock.
 
 **Done**
+- Storage budget (default 10 GB, admin-adjustable 1–1000 GB) with
+  oldest-unpinned-first eviction at startup and hourly; anyone can pin; admin
+  Storage panel, 2026-11-29.
 - Admin user management (/admin/users): list by last activity, invite (with
   optional email), change role, deactivate/reactivate; passkey step-up for
   changes; last-admin and self-removal guards, 2026-11-29.
