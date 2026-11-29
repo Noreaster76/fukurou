@@ -1,0 +1,52 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"camera_id!\", c.name,\n                  p.email_enabled_at IS NOT NULL AS \"email!: bool\",\n                  p.push_enabled_at IS NOT NULL AS \"push!: bool\"\n           FROM camera c LEFT JOIN alert_pref p ON p.camera_id = c.id AND p.user_id = ?\n           ORDER BY c.name",
+  "describe": {
+    "columns": [
+      {
+        "name": "camera_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "email!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "push!: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "1fef24d5678ca2e9a494d5ba334664b1af339988ebc9ec067b481d7c458fb5cb"
+}

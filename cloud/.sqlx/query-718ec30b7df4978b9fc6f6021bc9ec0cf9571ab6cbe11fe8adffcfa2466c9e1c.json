@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO alert_pref (user_id, camera_id, email_enabled_at, push_enabled_at)\n         VALUES (?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END,\n                       CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END)\n         ON CONFLICT (user_id, camera_id) DO UPDATE SET\n           email_enabled_at = CASE WHEN ? THEN COALESCE(alert_pref.email_enabled_at, excluded.email_enabled_at) END,\n           push_enabled_at  = CASE WHEN ? THEN COALESCE(alert_pref.push_enabled_at, excluded.push_enabled_at) END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "718ec30b7df4978b9fc6f6021bc9ec0cf9571ab6cbe11fe8adffcfa2466c9e1c"
+}

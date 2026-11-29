@@ -5,6 +5,7 @@
 //! until asked to stop.
 
 mod admin_users;
+mod alert_settings;
 mod alerts;
 mod auth;
 mod cli;

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM push_subscription WHERE endpoint = ? AND user_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "fdd857da3bfca724ca89d1b3edd1244dde5c41199f51ff97b75d2d5504fc3b44"
+}

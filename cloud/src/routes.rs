@@ -29,7 +29,7 @@ use tower_http::{
 use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite, cookie::time::Duration};
 
 use crate::{
-    admin_users, device_api, media, visits,
+    admin_users, alert_settings, device_api, media, visits,
     auth::{self, Backend, Google},
     config::{Config, EmailBackend},
     crypto::Keys,
@@ -132,6 +132,10 @@ pub fn router(state: AppState, config: &Config) -> Router {
     let mut api = Router::new()
         .route("/me", get(auth::me))
         .route("/visits", get(visits::list))
+        .route("/alerts", get(alert_settings::get).post(alert_settings::set))
+        .route("/push/subscribe", post(alert_settings::subscribe))
+        .route("/push/unsubscribe", post(alert_settings::unsubscribe))
+        .route("/push/test", post(alert_settings::test))
         .route("/media/{id}/pin", post(media::pin))
         .route("/media/{id}/unpin", post(media::unpin))
         .route("/admin/storage", get(media::storage_status).post(media::set_budget))
@@ -1048,5 +1052,40 @@ mod tests {
         sqlx::query("UPDATE alert_pref SET last_alert_at = NULL").execute(&db).await.unwrap();
         start_visit(&app, &token, "v5").await;
         assert_eq!(mailer.sent_count(), 2);
+    }
+
+
+    #[sqlx::test]
+    async fn people_manage_their_own_alert_settings_and_subscriptions(db: SqlitePool) {
+        let (app, _, token, mailer) = device_app_with_mailer(db.clone()).await;
+        assert_eq!(get(&app, "/api/alerts", None).await.status, StatusCode::UNAUTHORIZED);
+        let fan = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let res = get(&app, "/api/alerts", Some(&fan)).await;
+        let v: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        assert_eq!(v["cameras"][0]["name"], "Owl box");
+        assert_eq!(v["cameras"][0]["email"], false, "off by default");
+        assert_eq!(v["push_public_key"].as_str().unwrap().len(), 87, "65-byte key, base64url");
+
+        // Turn email on → a new visit emails them.
+        let res = post_json(&app, "/api/alerts", json!({ "camera_id": 1, "email": true, "push": false }), Some(&fan)).await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT);
+        start_visit(&app, &token, "v1").await;
+        assert_eq!(mailer.last_sent().unwrap().to, "fan@example.com");
+        // Off again → the setting reads back off.
+        post_json(&app, "/api/alerts", json!({ "camera_id": 1, "email": false, "push": false }), Some(&fan)).await;
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/alerts", Some(&fan)).await.body).unwrap();
+        assert_eq!(v["cameras"][0]["email"], false);
+        assert_eq!(post_json(&app, "/api/alerts", json!({ "camera_id": 99, "email": true, "push": false }), Some(&fan)).await.status, StatusCode::NOT_FOUND);
+
+        // Subscriptions: real push services only; unsubscribe removes it.
+        let sub = json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": { "p256dh": "BXX", "auth": "YY" } });
+        assert_eq!(post_json(&app, "/api/push/subscribe", sub.clone(), Some(&fan)).await.status, StatusCode::NO_CONTENT);
+        let bad = json!({ "endpoint": "https://10.0.0.1/x", "keys": { "p256dh": "BXX", "auth": "YY" } });
+        assert_eq!(post_json(&app, "/api/push/subscribe", bad, Some(&fan)).await.status, StatusCode::BAD_REQUEST);
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/alerts", Some(&fan)).await.body).unwrap();
+        assert_eq!(v["push_subscriptions"], 1);
+        post_json(&app, "/api/push/unsubscribe", json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/abc" }), Some(&fan)).await;
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/alerts", Some(&fan)).await.body).unwrap();
+        assert_eq!(v["push_subscriptions"], 0);
     }
 }
