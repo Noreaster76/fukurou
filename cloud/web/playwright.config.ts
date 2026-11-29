@@ -34,7 +34,9 @@ export default defineConfig({
 			'cargo run --quiet -- create-admin e2e-code-desktop@example.com && ' +
 			'cargo run --quiet -- create-admin e2e-code-phone@example.com && ' +
 			'cargo run --quiet -- create-admin e2e-passkey-desktop@example.com && ' +
-			'cargo run --quiet -- create-admin e2e-passkey-phone@example.com && cargo run --quiet',
+			'cargo run --quiet -- create-admin e2e-passkey-phone@example.com && ' +
+			'cargo run --quiet -- create-admin e2e-users-desktop@example.com && ' +
+			'cargo run --quiet -- create-admin e2e-users-phone@example.com && cargo run --quiet',
 		url: 'http://localhost:3001/healthz',
 		reuseExistingServer: !process.env.CI,
 		timeout: 300_000,
