@@ -2,10 +2,11 @@ import { expect, test, type Page } from '@playwright/test';
 
 // Passkeys, exercised for real: Chromium's DevTools protocol attaches a
 // virtual authenticator (like a built-in Touch ID that always says yes).
-async function addVirtualAuthenticator(page: Page) {
+// Returns a function that removes it again (to simulate switching devices).
+async function addVirtualAuthenticator(page: Page): Promise<() => Promise<void>> {
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send('WebAuthn.enable');
-	await cdp.send('WebAuthn.addVirtualAuthenticator', {
+	const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
 		options: {
 			protocol: 'ctap2',
 			transport: 'internal',
@@ -15,11 +16,14 @@ async function addVirtualAuthenticator(page: Page) {
 			automaticPresenceSimulation: true
 		}
 	});
+	return async () => {
+		await cdp.send('WebAuthn.removeVirtualAuthenticator', { authenticatorId });
+	};
 }
 
 test('an admin enrolls a passkey, then steps up with it in a new session', async ({ page }, testInfo) => {
 	const admin = `e2e-passkey-${testInfo.project.name}@example.com`;
-	await addVirtualAuthenticator(page);
+	const removeLaptop = await addVirtualAuthenticator(page);
 	await page.goto(`/api/auth/dev-login?email=${admin}`);
 
 	const status = page.getByTestId('step-up-status');
@@ -43,7 +47,29 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 	await expect(status).toContainText('Admin actions unlocked until');
 	await expect(page.getByTestId('passkey-list')).toContainText('last used');
 
-	// Removing it (allowed while unlocked) returns to "add one".
+	// In a locked session, Add first checks the existing passkey
+	// automatically. This device already holds that passkey, so enrolling it
+	// again is refused, with a plain-language message.
+	await page.getByRole('button', { name: 'Sign out' }).click();
+	await page.goto(`/api/auth/dev-login?email=${admin}`);
+	await expect(status).toContainText('Admin actions are locked');
+	await page.getByLabel('Add a passkey').fill('Duplicate');
+	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(page.getByTestId('security-note')).toHaveText('This device already has a passkey for fukurō.');
+	await expect(status).toContainText('Admin actions unlocked until');
+
+	// A second device (another virtual authenticator) can be added while
+	// unlocked — like adding a phone after a laptop.
+	await removeLaptop();
+	await addVirtualAuthenticator(page);
+	await page.getByLabel('Add a passkey').fill('Phone');
+	await page.getByRole('button', { name: 'Add', exact: true }).click();
+	await expect(page.getByTestId('security-note')).toHaveText('Passkey added.');
+	await expect(page.getByTestId('passkey-list')).toContainText('Phone');
+
+	// Removing them (allowed while unlocked) returns to "add one".
+	await page.getByRole('button', { name: 'Remove' }).first().click();
+	await expect(page.getByTestId('security-note')).toHaveText('Passkey removed.');
 	await page.getByRole('button', { name: 'Remove' }).click();
 	await expect(page.getByTestId('security-note')).toHaveText('Passkey removed.');
 	await expect(page.getByTestId('passkey-list')).toHaveCount(0);
