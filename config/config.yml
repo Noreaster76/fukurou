@@ -75,5 +75,14 @@ cameras:
           days: 365
     snapshots:
       enabled: true
+    motion:
+      mask:
+        # The camera burns a live clock into the top-left of the image; it
+        # changes every second, which Frigate saw as near-constant motion
+        # (~18 min of "activity" per hour). Coordinates are fractions of the
+        # frame (x,y pairs), so they hold at any resolution.
+        camera_clock:
+          friendly_name: Camera clock overlay
+          coordinates: 0,0,0.24,0,0.24,0.09,0,0.09
 
 version: 0.18-0
