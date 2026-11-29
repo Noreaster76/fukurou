@@ -48,6 +48,7 @@ impl Mailer {
     }
 
     /// The most recent message (log backend only) — for tests.
+    #[cfg(test)]
     pub fn last_sent(&self) -> Option<Email> {
         self.last_sent_to(None)
     }
