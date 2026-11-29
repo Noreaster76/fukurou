@@ -18,6 +18,7 @@ mod rate_limit;
 mod routes;
 mod session_store;
 mod storage;
+mod visits;
 
 use std::{str::FromStr, time::Duration};
 

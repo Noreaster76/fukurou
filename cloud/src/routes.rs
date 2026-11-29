@@ -29,7 +29,7 @@ use tower_http::{
 use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite, cookie::time::Duration};
 
 use crate::{
-    admin_users, device_api,
+    admin_users, device_api, visits,
     auth::{self, Backend, Google},
     config::{Config, EmailBackend},
     crypto::Keys,
@@ -128,6 +128,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
 
     let mut api = Router::new()
         .route("/me", get(auth::me))
+        .route("/visits", get(visits::list))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/google/start", get(auth::google_start))
         .route("/auth/google/callback", get(auth::google_callback))
@@ -881,5 +882,44 @@ mod tests {
         // A revoked token stops working.
         crate::device::revoke_tokens(&db, "owl-box").await.unwrap();
         assert_eq!(device_post(&app, "/api/device/uploads", &token, json!({ "visit_key": "v1", "kind": "still" })).await.0, StatusCode::UNAUTHORIZED);
+    }
+
+
+    // --- Visit list ---------------------------------------------------------
+
+    #[sqlx::test]
+    async fn signed_in_people_see_visits_newest_first_with_media_urls(db: SqlitePool) {
+        let (app, storage, token) = device_app(db.clone()).await;
+        assert_eq!(get(&app, "/api/visits", None).await.status, StatusCode::UNAUTHORIZED);
+        // Three visits; the middle one has a clip and a still.
+        for (key, start) in [("a", "2026-11-28T10:00:00Z"), ("b", "2026-11-29T10:00:00Z"), ("c", "2026-11-30T10:00:00Z")] {
+            device_post(&app, "/api/device/visits", &token, json!({ "visit_key": key, "started_at": start })).await;
+        }
+        for kind in ["arrival_clip", "still"] {
+            let (_, up) = device_post(&app, "/api/device/uploads", &token, json!({ "visit_key": "b", "kind": kind })).await;
+            let key = up["object_key"].as_str().unwrap().to_owned();
+            storage.fake_put(&key, 1000);
+            device_post(&app, "/api/device/media", &token,
+                json!({ "visit_key": "b", "kind": kind, "object_key": key, "captured_at": "2026-11-29T10:00:05Z" })).await;
+        }
+        let viewer = signed_in(&app, &db, "viewer@example.com", "viewer").await;
+        let res = get(&app, "/api/visits?limit=2", Some(&viewer)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        let page: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        let visits = page["visits"].as_array().unwrap();
+        assert_eq!(visits.len(), 2);
+        assert_eq!(visits[0]["started_at"], "2026-11-30T10:00:00.000Z");
+        assert_eq!(visits[0]["camera"], "Owl box");
+        let media = visits[1]["media"].as_array().unwrap();
+        assert_eq!(media.len(), 2);
+        assert!(media[0]["url"].as_str().unwrap().contains("cameras/owl-box/visits/"));
+        assert_eq!(media[0]["pinned"], false);
+        // Next page.
+        let next = page["next_before"].as_str().unwrap();
+        let res = get(&app, &format!("/api/visits?limit=2&before={next}"), Some(&viewer)).await;
+        let page: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        assert_eq!(page["visits"].as_array().unwrap().len(), 1);
+        assert_eq!(page["visits"][0]["started_at"], "2026-11-28T10:00:00.000Z");
+        assert!(page["next_before"].is_null());
     }
 }
