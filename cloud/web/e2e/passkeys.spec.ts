@@ -1,4 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect as baseExpect, test, type Page } from '@playwright/test';
+
+// Passkey ceremonies (a check, then an enrollment) can take longer than the
+// default 5 s when the machine is busy; one flaky failure seen on a run that
+// took minutes overall. Give these assertions more room.
+const expect = baseExpect.configure({ timeout: 15_000 });
 
 // Passkeys, exercised for real: Chromium's DevTools protocol attaches a
 // virtual authenticator (like a built-in Touch ID that always says yes).
