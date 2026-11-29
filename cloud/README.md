@@ -60,6 +60,31 @@ npm run test:e2e                # Playwright: real browser (desktop + phone)
 
 Playwright needs its browser once: `npx playwright install chromium`.
 
+## Backups (Litestream)
+
+The server runs under [Litestream](https://litestream.io) (`litestream.yml`,
+`docker-entrypoint.sh`), which streams every database change to the private
+Tigris bucket (`litestream/fukurou.db`) once a minute, with a daily snapshot
+and **30 days** of history — so the database can be restored to any point in
+the last month, losing at most about a minute of changes.
+
+- **Lost or replaced volume:** nothing to do. At boot, an empty `/data` is
+  restored from the bucket automatically before the server starts.
+- **Check it's running:** `fly logs` shows `replicating to … bucket=fukurou-media`
+  at startup.
+- **Test a restore** (to a scratch file; the live database is untouched):
+  ```sh
+  fly ssh console -C "sh -c 'unset AWS_ENDPOINT_URL_S3; litestream restore -config /app/litestream.yml -integrity-check full -o /tmp/restored.db /data/fukurou.db'"
+  ```
+- **Point-in-time restore:** add `-timestamp 2026-11-29T12:00:00Z` to the
+  command above, then (with the app stopped) put the file in place of
+  `/data/fukurou.db`.
+
+Fly quirk: after `fly storage create`, the bucket's secrets were listed as
+deployed but never reached the machine (the server ran without Litestream).
+Re-setting any one of them — e.g. `fly secrets set BUCKET_NAME=fukurou-media`
+— pushed the whole set. If the startup logs lack `replicating to`, check that.
+
 ## Sign-in and admin commands
 
 Access is invite-only (see `src/auth.rs`): "Sign in with Google" checks the

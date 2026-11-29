@@ -382,10 +382,10 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 **Next up**
 - Admin invite pages (list users by last activity, invite, deactivate,
   change role), behind the passkey step-up.
-- Database backups: Litestream to the Tigris bucket (sync once a minute), with
-  a tested restore.
 
 **Done**
+- Database backups: Litestream → Tigris, 1-minute sync, daily snapshots, 30
+  days' point-in-time history; restore tested (identical tables), 2026-11-29.
 - Admin passkeys with step-up (12 h per session) for admin actions;
   `reset-passkeys` for recovery, 2026-11-29.
 - Compile-time-checked SQL (`sqlx::query!` + committed `.sqlx/` metadata),
