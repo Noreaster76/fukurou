@@ -81,6 +81,20 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
+    // Keep media within the storage budget: at startup, then hourly.
+    if let Some(storage) = config.storage.clone() {
+        let db = db.clone();
+        tokio::spawn(async move {
+            let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
+            loop {
+                every_hour.tick().await;
+                if let Err(err) = retention::enforce(&db, &storage).await {
+                    tracing::warn!(err = format!("{err:#}"), "storage budget enforcement failed; will retry");
+                }
+            }
+        });
+    }
+
     let app = routes::router(routes::AppState::new(db, &config)?, &config);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port))
