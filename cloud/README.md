@@ -88,6 +88,10 @@ fly ssh console -C "/app/docker-entrypoint.sh /app/fukurou-cloud create-admin yo
 cargo run -- create-admin you@example.com
 ```
 
+Lost an admin's passkey? `reset-passkeys you@example.com` (same way) removes
+all of their passkeys; the next admin action walks them through enrolling a
+new one.
+
 Locally (never in production), `DEV_LOGIN=1` enables
 `/api/auth/dev-login?email=…`, a Google-free sign-in used by the Playwright
 tests.

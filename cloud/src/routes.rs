@@ -633,5 +633,13 @@ mod tests {
         let res = post_json(&app, "/api/admin/passkeys/register/start", json!({}), Some(&admin)).await;
         assert_eq!(res.status, StatusCode::FORBIDDEN);
         assert!(res.body.contains(r#""step_up":"verify""#), "{}", res.body);
+
+        // Recovery: the reset command clears them, and enrolling works again.
+        let removed = crate::cli::run(&db, &["reset-passkeys".into(), " ADMIN@example.com ".into()]).await;
+        assert!(removed.is_ok());
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM passkey").fetch_one(&db).await.unwrap();
+        assert_eq!(left, 0);
+        let res = post_json(&app, "/api/admin/passkeys/register/start", json!({}), Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::OK);
     }
 }

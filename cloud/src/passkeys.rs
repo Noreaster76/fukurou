@@ -309,3 +309,15 @@ fn credential_key(passkey: &Passkey) -> anyhow::Result<String> {
 fn bad_request(message: &str) -> Response {
     (StatusCode::BAD_REQUEST, Json(json!({ "error": message }))).into_response()
 }
+/// For the `reset-passkeys` admin command: remove all of a user's passkeys.
+pub async fn reset_for_email(db: &SqlitePool, email: &str) -> anyhow::Result<u64> {
+    let email = email.trim().to_lowercase();
+    let deleted = sqlx::query!(
+        "DELETE FROM passkey WHERE user_id IN (SELECT id FROM app_user WHERE lower(email) = ?)",
+        email
+    )
+    .execute(db)
+    .await?
+    .rows_affected();
+    Ok(deleted)
+}

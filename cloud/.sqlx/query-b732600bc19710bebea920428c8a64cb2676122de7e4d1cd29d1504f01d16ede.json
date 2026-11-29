@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM passkey WHERE user_id IN (SELECT id FROM app_user WHERE lower(email) = ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b732600bc19710bebea920428c8a64cb2676122de7e4d1cd29d1504f01d16ede"
+}

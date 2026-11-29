@@ -14,7 +14,17 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
             println!("{}", create_admin(db, email).await?);
             Ok(())
         }
-        _ => bail!("usage: fukurou-cloud [create-admin <email>]"),
+        // Lost passkey? Remove all of an admin's passkeys; the next admin
+        // action then walks them through enrolling a new one.
+        [cmd, email] if cmd == "reset-passkeys" => {
+            let n = crate::passkeys::reset_for_email(db, email).await?;
+            sqlx::query!("INSERT INTO audit_log (action, target) VALUES ('cli.reset_passkeys', ?)", email)
+                .execute(db)
+                .await?;
+            println!("removed {n} passkey(s) for {}", email.trim());
+            Ok(())
+        }
+        _ => bail!("usage: fukurou-cloud [create-admin <email> | reset-passkeys <email>]"),
     }
 }
 

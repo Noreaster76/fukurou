@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO audit_log (action, target) VALUES ('cli.reset_passkeys', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "7c5359ab3bc1045f6d62654c8233fd08ad37004b0400adb3620ad3a1aa25ed54"
+}
