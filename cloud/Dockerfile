@@ -32,11 +32,15 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=server /app/target/release/fukurou-cloud /app/fukurou-cloud
 COPY --from=web /web/build /app/web/build
+# Litestream: continuous database backups to the Tigris bucket.
+COPY --from=litestream/litestream:0.5.18 /usr/local/bin/litestream /usr/local/bin/litestream
+COPY litestream.yml /app/litestream.yml
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
 ENV APP_ENV=production \
     WEB_DIR=/app/web/build \
     DATABASE_URL=sqlite:///data/fukurou.db
 # The entrypoint starts as root only to take ownership of the /data volume,
-# then drops to the unprivileged `app` user to run the server.
+# then drops to the unprivileged `app` user; with a bucket configured it runs
+# the server under Litestream (see docker-entrypoint.sh).
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["/app/fukurou-cloud"]

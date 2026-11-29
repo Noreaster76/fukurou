@@ -1,0 +1,27 @@
+# Litestream (v0.5) continuously backs up the SQLite database to the private
+# Tigris bucket. Used by docker-entrypoint.sh: restore-if-missing at boot,
+# then replicate while the server runs.
+#
+# ${BUCKET_NAME} is expanded from the environment (set by `fly storage
+# create`); credentials come from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY.
+# The endpoint is given here on purpose: Litestream must NOT see Fly's
+# AWS_ENDPOINT_URL_S3, which bypasses its Tigris-specific handling (the
+# entrypoint unsets it).
+
+dbs:
+  - path: /data/fukurou.db
+    replica:
+      type: s3
+      bucket: ${BUCKET_NAME}
+      path: litestream/fukurou.db
+      endpoint: fly.storage.tigris.dev
+      region: auto
+      # Push changes once a minute (default: every second). The database
+      # changes rarely, and each push is a billable upload.
+      sync-interval: 60s
+
+# A full snapshot daily; keep 30 days of snapshots and changes, so the
+# database can be restored to any point in the last month.
+snapshot:
+  interval: 24h
+  retention: 720h
