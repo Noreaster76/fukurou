@@ -112,6 +112,11 @@ ownership of the `/data` volume, then drops root and runs the server as the
 unprivileged `app` user. Configuration is environment variables (see
 `src/config.rs`): `DATABASE_URL`, `PORT`, `APP_ENV=production` (enables
 HSTS), `PUBLIC_URL`, `WEB_DIR` — set in `fly.toml` `[env]`. Secrets go in
-`fly secrets`: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `APP_SECRET_KEY`
-(32 random bytes, base64 — `openssl rand -base64 32`; losing it means
-reconnecting Gmail).
+`fly secrets`:
+
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — the Google Cloud OAuth client.
+- `APP_SECRET_KEY` — 32 random bytes, base64 (`openssl rand -base64 32`);
+  losing it only means reconnecting Gmail.
+- `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL_S3`,
+  `AWS_REGION`, `BUCKET_NAME` — the private Tigris bucket `fukurou-media`,
+  set by `fly storage create` (billed on the Fly invoice).

@@ -79,7 +79,7 @@ commands.
 | relay | Pi (Docker) | Small Rust service. Polls Frigate's API, groups activity into visits, uploads arrival/departure clips and stills to object storage via presigned URLs, reports them to the cloud app, serves live view on demand. |
 | Web app | Fly.io (1 shared-cpu-1x machine, 256 MB, region `ewr`) | Portal, auth, admin, device API + relay WebSocket, alert sending, retention job. Rust (Axum) + SvelteKit; see §2.1. |
 | Database | SQLite file on a 1 GB Fly volume, backed up continuously by Litestream to object storage | Users, cameras, visits, media, share links, alert state. |
-| Object storage | S3-compatible bucket: Tigris (billed through Fly) or Cloudflare R2 — to be chosen | Clips, stills, live-view segments, database backups. Private; access only via signed URLs. |
+| Object storage | Tigris bucket `fukurou-media` (private), billed through Fly — chosen 2026-11-29 | Clips, stills, live-view segments, database backups. Private; access only via signed URLs. |
 | Email | Gmail API (send-only scope) on the owner's Google account, via the same Google Cloud project as sign-in | Invites, sign-in codes, alert emails. No extra account. |
 
 ### Why these choices
@@ -335,7 +335,7 @@ setting(key, value)                                    -- storage budget, alert 
 |---|---|
 | Fly.io machine, shared-cpu-1x 256 MB, always on | ~$2.19 |
 | Fly.io volume, 1 GB | $0.15 |
-| Object storage (≤ ~10 GB, within free allowances) | ~$0 (to confirm when chosen) |
+| Tigris storage + requests (5 GB and 10k uploads free; ~$0.02/GB beyond) | < $1 |
 | Email via Gmail API | $0 |
 | Custom domain | none for now ✅ (`fukurou.fly.dev` has HTTPS) |
 | **Total** | **≈ $3–5** (budget $15 ✅) |
@@ -382,8 +382,8 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 **Next up**
 - Admin invite pages (list users by last activity, invite, deactivate,
   change role), behind the passkey step-up.
-- Database backups: Litestream to object storage (needs the bucket: Tigris
-  vs. R2).
+- Database backups: Litestream to the Tigris bucket (sync once a minute), with
+  a tested restore.
 
 **Done**
 - Admin passkeys with step-up (12 h per session) for admin actions;
@@ -408,7 +408,6 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
    custom-trained model.
 2. **Smart plug model** for the power watchdog: must be weather-protectable
    at the nest-box end and controllable locally without a vendor cloud.
-3. **Object storage**: Tigris (via Fly, one bill) or Cloudflare R2.
 
 ### Decided
 
@@ -424,3 +423,5 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   watchdog.
 - 2026-11-28: hosting on Fly.io (Heroku account gone); SQLite + Litestream
   instead of Postgres; email via the Gmail API on the owner's Google account.
+- 2026-11-29: object storage on Tigris via Fly (no extra account; Fly plan
+  moved to Pay As You Go, which add-ons require).
