@@ -3,6 +3,9 @@
 	import { getMe, signOut, googleSignInUrl, type Me } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import { Separator } from '#lib/components/ui/separator/index.js';
+	import EmailCodeSignIn from '#lib/components/app/EmailCodeSignIn.svelte';
+	import AdminEmailPanel from '#lib/components/app/AdminEmailPanel.svelte';
 
 	// 'loading' until we know whether anyone is signed in.
 	let me = $state<Me | null | 'loading'>('loading');
@@ -26,6 +29,13 @@
 		'unverified-email': 'That Google account’s email address isn’t verified.'
 	};
 	const signinMessage = $derived(signinMessages[page.url.searchParams.get('signin') ?? ''] ?? null);
+
+	// Set by the server after an admin's "Connect Gmail" round trip.
+	const gmailMessages: Record<string, string> = {
+		connected: 'Gmail connected. Send yourself a test email to check it.',
+		failed: 'Connecting Gmail didn’t complete. Please try again.'
+	};
+	const gmailMessage = $derived(gmailMessages[page.url.searchParams.get('gmail') ?? ''] ?? null);
 </script>
 
 <svelte:head>
@@ -58,6 +68,12 @@
 				<Button variant="outline" onclick={handleSignOut}>Sign out</Button>
 			</Card.Footer>
 		</Card.Root>
+		{#if me.role === 'admin'}
+			{#if gmailMessage}
+				<p class="text-center text-sm" data-testid="gmail-message">{gmailMessage}</p>
+			{/if}
+			<AdminEmailPanel />
+		{/if}
 	{:else}
 		<Card.Root>
 			<Card.Header>
@@ -69,6 +85,8 @@
 					<p class="text-destructive text-sm" data-testid="signin-message">{signinMessage}</p>
 				{/if}
 				<Button href={googleSignInUrl} class="w-full">Sign in with Google</Button>
+				<Separator class="my-2" />
+				<EmailCodeSignIn onSignedIn={(m) => (me = m)} />
 			</Card.Content>
 		</Card.Root>
 	{/if}

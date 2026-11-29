@@ -4,6 +4,8 @@
 
 use anyhow::{Context, bail};
 
+use crate::crypto::Keys;
+
 pub struct Config {
     /// SQLite database, e.g. sqlite://data/fukurou.db (relative to the
     /// working directory) or sqlite:///data/fukurou.db (absolute, on Fly).
@@ -24,6 +26,18 @@ pub struct Config {
     /// Development/test-only sign-in shortcut (`/api/auth/dev-login`), so
     /// browser tests can sign in without Google. Refused in production.
     pub dev_login: bool,
+    /// Master secret (APP_SECRET_KEY) for hashing sign-in codes and
+    /// encrypting stored tokens. Required in production; random per run
+    /// otherwise.
+    pub keys: Keys,
+    /// Where email goes: Gmail (production default) or the log (otherwise).
+    pub email_backend: EmailBackend,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum EmailBackend {
+    Gmail,
+    Log,
 }
 
 pub struct GoogleConfig {
@@ -60,6 +74,21 @@ impl Config {
         if production && dev_login {
             bail!("DEV_LOGIN must never be enabled in production");
         }
+        let keys = match non_empty("APP_SECRET_KEY") {
+            Some(k) => Keys::from_base64(&k)?,
+            None if production => bail!("APP_SECRET_KEY must be set in production (openssl rand -base64 32)"),
+            None => Keys::random(),
+        };
+        let email_backend = match std::env::var("EMAIL_BACKEND").as_deref() {
+            Ok("gmail") => EmailBackend::Gmail,
+            Ok("log") => EmailBackend::Log,
+            Err(_) if production => EmailBackend::Gmail,
+            Err(_) => EmailBackend::Log,
+            Ok(other) => bail!("EMAIL_BACKEND must be 'gmail' or 'log', not {other:?}"),
+        };
+        if email_backend == EmailBackend::Gmail && google.is_none() {
+            bail!("EMAIL_BACKEND=gmail needs GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET");
+        }
         Ok(Self {
             database_url,
             port,
@@ -70,6 +99,8 @@ impl Config {
             public_url,
             google,
             dev_login,
+            keys,
+            email_backend,
         })
     }
 }

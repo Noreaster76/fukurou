@@ -26,7 +26,11 @@ export default defineConfig({
 		command:
 			'npm run build && cd .. && rm -f data/e2e.db* && ' +
 			'export DATABASE_URL=sqlite://data/e2e.db PORT=3001 DEV_LOGIN=1 && ' +
-			'cargo run --quiet -- create-admin e2e-admin@example.com && cargo run --quiet',
+			'cargo run --quiet -- create-admin e2e-admin@example.com && ' +
+			// One account per browser project for the email-code test, so parallel
+			// runs don’t read each other’s codes.
+			'cargo run --quiet -- create-admin e2e-code-desktop@example.com && ' +
+			'cargo run --quiet -- create-admin e2e-code-phone@example.com && cargo run --quiet',
 		url: 'http://localhost:3001/healthz',
 		reuseExistingServer: !process.env.CI,
 		timeout: 300_000,

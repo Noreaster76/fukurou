@@ -26,7 +26,7 @@ use axum::{
 use axum_login::{AuthUser, AuthnBackend, UserId};
 use openidconnect::{
     AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet,
-    EndpointSet, IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
+    EndpointSet, IssuerUrl, Nonce, OAuth2TokenResponse, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
     TokenResponse,
     core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
 };
@@ -190,35 +190,49 @@ impl Google {
     }
 }
 
+/// Why we sent someone to Google.
+#[derive(Serialize, Deserialize, PartialEq)]
+enum Purpose {
+    SignIn,
+    /// An admin authorizing the app to send email from their Gmail account.
+    ConnectGmail { admin_user_id: i64 },
+}
+
 /// Kept in the session between "start" and "callback".
 #[derive(Serialize, Deserialize)]
-struct PendingGoogleSignIn {
+struct PendingGoogle {
+    purpose: Purpose,
     state: String,
     nonce: String,
     pkce_verifier: String,
 }
-const PENDING_GOOGLE: &str = "pending_google_sign_in";
+const PENDING_GOOGLE: &str = "pending_google";
 
-/// GET /api/auth/google/start — redirect to Google's account chooser.
-pub async fn google_start(State(state): State<AppState>, session: Session) -> Result<Response, AppError> {
-    let Some(google) = &state.google else {
-        return Ok(not_found());
-    };
+/// Build the Google URL for `purpose`, remember the one-time values, redirect.
+async fn begin_google(google: &Google, session: &Session, purpose: Purpose) -> Result<Response, AppError> {
     let client = google.client().await?;
     let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
-    let (url, csrf_state, nonce) = client
+    let mut request = client
         .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
         .add_scope(Scope::new("email".into()))
-        .add_scope(Scope::new("profile".into()))
-        .set_pkce_challenge(pkce_challenge)
+        .set_pkce_challenge(pkce_challenge);
+    request = match purpose {
         // Always show the account chooser, so people with several Google
         // accounts can pick the invited one.
-        .add_extra_param("prompt", "select_account")
-        .url();
+        Purpose::SignIn => request.add_scope(Scope::new("profile".into())).add_extra_param("prompt", "select_account"),
+        // Send-only Gmail access, kept usable while the admin is away
+        // ("offline" → a refresh token; "consent" → Google issues a new one).
+        Purpose::ConnectGmail { .. } => request
+            .add_scope(Scope::new("https://www.googleapis.com/auth/gmail.send".into()))
+            .add_extra_param("access_type", "offline")
+            .add_extra_param("prompt", "consent select_account"),
+    };
+    let (url, csrf_state, nonce) = request.url();
     session
         .insert(
             PENDING_GOOGLE,
-            PendingGoogleSignIn {
+            PendingGoogle {
+                purpose,
                 state: csrf_state.secret().clone(),
                 nonce: nonce.secret().clone(),
                 pkce_verifier: pkce_verifier.secret().clone(),
@@ -226,6 +240,26 @@ pub async fn google_start(State(state): State<AppState>, session: Session) -> Re
         )
         .await?;
     Ok(Redirect::to(url.as_str()).into_response())
+}
+
+/// GET /api/auth/google/start — redirect to Google's account chooser.
+pub async fn google_start(State(state): State<AppState>, session: Session) -> Result<Response, AppError> {
+    let Some(google) = &state.google else {
+        return Ok(not_found());
+    };
+    begin_google(google, &session, Purpose::SignIn).await
+}
+
+/// GET /api/admin/gmail/connect — an admin grants send-only Gmail access.
+pub async fn gmail_connect(State(state): State<AppState>, auth: AuthSession, session: Session) -> Result<Response, AppError> {
+    let admin = match require_admin(&auth).await {
+        Ok(admin) => admin,
+        Err(denied) => return Ok(denied),
+    };
+    let Some(google) = &state.google else {
+        return Ok(not_found());
+    };
+    begin_google(google, &session, Purpose::ConnectGmail { admin_user_id: admin.id }).await
 }
 
 #[derive(Deserialize)]
@@ -245,7 +279,7 @@ pub async fn google_callback(
         return Ok(not_found());
     };
     // One use only: remove the pending attempt whatever happens next.
-    let pending: Option<PendingGoogleSignIn> = session.remove(PENDING_GOOGLE).await?;
+    let pending: Option<PendingGoogle> = session.remove(PENDING_GOOGLE).await?;
     let (Some(pending), Some(code), Some(returned_state)) = (pending, query.code, query.state) else {
         // Cancelled at Google, or an old/duplicate callback.
         return Ok(Redirect::to("/?signin=cancelled").into_response());
@@ -270,8 +304,27 @@ pub async fn google_callback(
     let Some(email) = claims.email().filter(|_| claims.email_verified() == Some(true)) else {
         return Ok(Redirect::to("/?signin=unverified-email").into_response());
     };
-    let name = claims.name().and_then(|n| n.get(None)).map(|n| n.to_string());
-    sign_in(&auth, &state.db, email.to_string(), name).await
+
+    match pending.purpose {
+        Purpose::SignIn => {
+            let name = claims.name().and_then(|n| n.get(None)).map(|n| n.to_string());
+            sign_in(&auth, &state.db, email.to_string(), name).await
+        }
+        Purpose::ConnectGmail { admin_user_id } => {
+            // Still the same admin who started this?
+            match auth.user().await {
+                Some(user) if user.id == admin_user_id && user.role == "admin" => {}
+                _ => return Ok(Redirect::to("/?gmail=failed").into_response()),
+            }
+            let (Some(refresh_token), Some(gmail)) = (token.refresh_token(), state.gmail()) else {
+                return Ok(Redirect::to("/?gmail=failed").into_response());
+            };
+            gmail.connect(email.as_str(), refresh_token.secret(), admin_user_id).await?;
+            audit(&state.db, Some(admin_user_id), "email.connect_gmail", Some(email.as_str())).await?;
+            tracing::info!(user_id = admin_user_id, "Gmail connected for sending");
+            Ok(Redirect::to("/?gmail=connected").into_response())
+        }
+    }
 }
 
 /// GET /api/auth/dev-login?email=… — development and test builds only (the
@@ -289,11 +342,25 @@ pub async fn dev_login(
     sign_in(&auth, &state.db, query.email, None).await
 }
 
-/// Shared by every sign-in method once an email address is verified.
+/// Sign in by redirect (Google, dev-login): home if invited, else "not invited".
 async fn sign_in(auth: &AuthSession, db: &SqlitePool, email: String, name: Option<String>) -> Result<Response, AppError> {
+    Ok(match sign_in_verified(auth, db, email, name).await? {
+        Some(_) => Redirect::to("/").into_response(),
+        None => Redirect::to("/not-invited").into_response(),
+    })
+}
+
+/// Shared by every sign-in method once an email address is verified: log in
+/// the matching active user, if there is one.
+pub async fn sign_in_verified(
+    auth: &AuthSession,
+    db: &SqlitePool,
+    email: String,
+    name: Option<String>,
+) -> Result<Option<User>, AppError> {
     let Some(user) = auth.authenticate(Credentials { verified_email: email }).await? else {
         tracing::info!("sign-in refused: email not invited (or deactivated)");
-        return Ok(Redirect::to("/not-invited").into_response());
+        return Ok(None);
     };
     auth.login(&user).await?;
     sqlx::query(
@@ -308,7 +375,26 @@ async fn sign_in(auth: &AuthSession, db: &SqlitePool, email: String, name: Optio
     .execute(db)
     .await?;
     tracing::info!(user_id = user.id, "signed in");
-    Ok(Redirect::to("/").into_response())
+    Ok(Some(user))
+}
+
+/// The signed-in admin, or the response to send instead (401/403).
+pub async fn require_admin(auth: &AuthSession) -> Result<User, Response> {
+    match auth.user().await {
+        Some(user) if user.role == "admin" => Ok(user),
+        Some(_) => Err((StatusCode::FORBIDDEN, Json(json!({ "error": "admins only" }))).into_response()),
+        None => Err((StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response()),
+    }
+}
+
+pub async fn audit(db: &SqlitePool, actor: Option<i64>, action: &str, target: Option<&str>) -> sqlx::Result<()> {
+    sqlx::query("INSERT INTO audit_log (actor_user_id, action, target) VALUES (?, ?, ?)")
+        .bind(actor)
+        .bind(action)
+        .bind(target)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// POST /api/auth/logout

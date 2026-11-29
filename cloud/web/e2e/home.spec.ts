@@ -55,3 +55,33 @@ test('pages are served with a strict content security policy', async ({ page }) 
 	expect(meta).toMatch(/script-src 'self' 'sha256-[^;]*;/);
 	expect(meta?.match(/script-src[^;]*/)?.[0]).not.toContain('unsafe-inline');
 });
+
+test('an invited user can sign in with an emailed code', async ({ page, request }, testInfo) => {
+	const user = `e2e-code-${testInfo.project.name}@example.com`;
+	await page.goto('/');
+	await page.getByLabel('No Google account? Get a code by email').fill(user);
+	await page.getByRole('button', { name: 'Email me a code' }).click();
+	await expect(page.getByTestId('code-sent')).toContainText(user);
+
+	// The test server's log email backend keeps sent messages (dev only).
+	const mail = await (await request.get(`/api/dev/outbox?to=${user}`)).json();
+	expect(mail.to).toBe(user);
+	const code = mail.subject.split(' ')[0];
+
+	await page.getByLabel('Code').fill('000000' === code ? '111111' : '000000');
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByTestId('code-message')).toContainText('didn’t work');
+
+	await page.getByLabel('Code').fill(code);
+	await page.getByRole('button', { name: 'Sign in' }).click();
+	await expect(page.getByTestId('signed-in-as')).toHaveText(`Signed in as ${user} (admin)`);
+});
+
+test('admins see the email-sending panel and can send a test email', async ({ page, request }) => {
+	await page.goto(`/api/auth/dev-login?email=${ADMIN}`);
+	await expect(page.getByTestId('email-status')).toContainText('Development mode');
+	await page.getByRole('button', { name: 'Send test email' }).click();
+	await expect(page.getByTestId('email-note')).toHaveText('Test email sent — check your inbox.');
+	const mail = await (await request.get(`/api/dev/outbox?to=${ADMIN}`)).json();
+	expect(mail.subject).toContain('test email');
+});

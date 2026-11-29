@@ -3,7 +3,8 @@
 //! Layout:
 //!   /healthz              liveness + database check (for Fly.io and monitoring)
 //!   /api/me               who is signed in
-//!   /api/auth/...         sign-in (Google), sign-out, dev-only shortcut
+//!   /api/auth/...         sign-in (Google, emailed code), sign-out, dev-only shortcut
+//!   /api/admin/...        admin-only: outgoing email setup
 //!   everything else: the built Svelte app; unknown paths get index.html so
 //!                    the front end's own router can handle them.
 
@@ -29,7 +30,11 @@ use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite, cookie::time
 
 use crate::{
     auth::{self, Backend, Google},
-    config::Config,
+    config::{Config, EmailBackend},
+    crypto::Keys,
+    email::{Gmail, Mailer},
+    email_login,
+    rate_limit::RateLimiter,
     session_store::SqliteSessionStore,
 };
 
@@ -41,6 +46,10 @@ pub struct AppState {
     pub google: Option<Arc<Google>>,
     pub allowed_origins: Arc<Vec<HeaderValue>>,
     pub dev_login: bool,
+    pub keys: Keys,
+    pub mailer: Mailer,
+    pub email_start_limit: Arc<RateLimiter>,
+    pub email_verify_limit: Arc<RateLimiter>,
 }
 
 impl AppState {
@@ -49,12 +58,34 @@ impl AppState {
             Some(g) => Some(Arc::new(Google::new(g, &config.public_url)?)),
             None => None,
         };
+        let mailer = match (config.email_backend, &config.google) {
+            (EmailBackend::Gmail, Some(g)) => Mailer::Gmail(Arc::new(Gmail::new(
+                db.clone(),
+                config.keys.clone(),
+                g.client_id.clone(),
+                g.client_secret.clone(),
+            )?)),
+            _ => Mailer::log(),
+        };
+        let fifteen_minutes = std::time::Duration::from_secs(15 * 60);
         Ok(Self {
             db,
             google,
             allowed_origins: Arc::new(auth::allowed_origins(&config.public_url, config.production)),
             dev_login: config.dev_login,
+            keys: config.keys.clone(),
+            mailer,
+            email_start_limit: Arc::new(RateLimiter::new(10, fifteen_minutes)),
+            email_verify_limit: Arc::new(RateLimiter::new(30, fifteen_minutes)),
         })
+    }
+
+    /// The Gmail sender, when email goes through Gmail.
+    pub fn gmail(&self) -> Option<&Arc<Gmail>> {
+        match &self.mailer {
+            Mailer::Gmail(g) => Some(g),
+            Mailer::Log(_) => None,
+        }
     }
 }
 
@@ -75,10 +106,17 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/me", get(auth::me))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/google/start", get(auth::google_start))
-        .route("/auth/google/callback", get(auth::google_callback));
+        .route("/auth/google/callback", get(auth::google_callback))
+        .route("/auth/email/start", post(email_login::start))
+        .route("/auth/email/verify", post(email_login::verify))
+        .route("/admin/email", get(email_login::admin_status))
+        .route("/admin/email/test", post(email_login::admin_test))
+        .route("/admin/gmail/connect", get(auth::gmail_connect));
     if state.dev_login {
         tracing::warn!("DEV_LOGIN is on: /api/auth/dev-login signs anyone in by email");
-        api = api.route("/auth/dev-login", get(auth::dev_login));
+        api = api
+            .route("/auth/dev-login", get(auth::dev_login))
+            .route("/dev/outbox", get(email_login::dev_outbox));
     }
     let api = api
         .fallback(api_not_found)
@@ -169,6 +207,8 @@ mod tests {
             public_url: ORIGIN.into(),
             google: None,
             dev_login: true,
+            keys: Keys::random(),
+            email_backend: EmailBackend::Log,
         }
     }
 
@@ -218,6 +258,15 @@ mod tests {
             req = req.header(header::ORIGIN, o);
         }
         send(app, req.body(Body::empty()).unwrap()).await
+    }
+
+    /// POST JSON from our own origin.
+    async fn post_json(app: &Router, path: &str, body: serde_json::Value, cookie: Option<&str>) -> Res {
+        let mut req = Request::post(path).header(header::ORIGIN, ORIGIN).header(header::CONTENT_TYPE, "application/json");
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        send(app, req.body(Body::from(body.to_string())).unwrap()).await
     }
 
     /// Invite a user and sign them in via the dev-login route; returns the cookie.
@@ -366,5 +415,129 @@ mod tests {
         assert!(crate::cli::create_admin(&db, "not an email").await.is_err());
         let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log").fetch_one(&db).await.unwrap();
         assert_eq!(audits, 2);
+    }
+
+
+    // --- Email sign-in codes ----------------------------------------------
+
+    /// App plus a handle on the mailer, to read "sent" emails.
+    fn app_and_mailer(db: SqlitePool) -> (Router, Mailer) {
+        let config = test_config();
+        let state = AppState::new(db, &config).unwrap();
+        let mailer = state.mailer.clone();
+        (router(state, &config), mailer)
+    }
+
+    fn code_from(mailer: &Mailer) -> String {
+        let email = mailer.last_sent().expect("no email sent");
+        email.subject.split_whitespace().next().unwrap().to_owned()
+    }
+
+    async fn invite(db: &SqlitePool, email: &str, role: &str) {
+        sqlx::query("INSERT INTO app_user (email, role) VALUES (?, ?)").bind(email).bind(role).execute(db).await.unwrap();
+    }
+
+    #[sqlx::test]
+    async fn email_code_signs_in_an_invited_user(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db.clone());
+        invite(&db, "owl@example.com", "viewer").await;
+        let res = post_json(&app, "/api/auth/email/start", json!({ "email": " OWL@example.com " }), None).await;
+        assert_eq!(res.status, StatusCode::OK);
+        let sent = mailer.last_sent().unwrap();
+        assert_eq!(sent.to, "owl@example.com");
+        let code = code_from(&mailer);
+        assert!(code.len() == 6 && sent.body.contains(&code));
+        // The database holds only a hash.
+        let stored: String = sqlx::query_scalar("SELECT code_hmac FROM login_code").fetch_one(&db).await.unwrap();
+        assert!(!stored.contains(&code));
+
+        let res = post_json(&app, "/api/auth/email/verify", json!({ "email": "owl@example.com", "code": code }), None).await;
+        assert_eq!(res.status, StatusCode::OK);
+        let me = get(&app, "/api/me", Some(&res.cookie())).await;
+        assert_eq!(me.status, StatusCode::OK);
+        // Single use.
+        let res = post_json(&app, "/api/auth/email/verify", json!({ "email": "owl@example.com", "code": code }), None).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn uninvited_email_gets_same_answer_but_no_mail(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db);
+        let res = post_json(&app, "/api/auth/email/start", json!({ "email": "stranger@example.com" }), None).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.body, r#"{"status":"sent-if-invited"}"#);
+        assert_eq!(mailer.sent_count(), 0);
+    }
+
+    #[sqlx::test]
+    async fn a_code_locks_after_five_wrong_guesses(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db.clone());
+        invite(&db, "owl@example.com", "viewer").await;
+        post_json(&app, "/api/auth/email/start", json!({ "email": "owl@example.com" }), None).await;
+        let code = code_from(&mailer);
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        for _ in 0..5 {
+            let res = post_json(&app, "/api/auth/email/verify", json!({ "email": "owl@example.com", "code": wrong }), None).await;
+            assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+        }
+        let res = post_json(&app, "/api/auth/email/verify", json!({ "email": "owl@example.com", "code": code }), None).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED, "the right code must no longer work");
+    }
+
+    #[sqlx::test]
+    async fn expired_codes_are_rejected(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db.clone());
+        invite(&db, "owl@example.com", "viewer").await;
+        post_json(&app, "/api/auth/email/start", json!({ "email": "owl@example.com" }), None).await;
+        sqlx::query("UPDATE login_code SET expires_at = unixepoch() - 1").execute(&db).await.unwrap();
+        let res = post_json(&app, "/api/auth/email/verify", json!({ "email": "owl@example.com", "code": code_from(&mailer) }), None).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn at_most_three_codes_per_user_per_15_minutes(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db.clone());
+        invite(&db, "owl@example.com", "viewer").await;
+        for _ in 0..5 {
+            post_json(&app, "/api/auth/email/start", json!({ "email": "owl@example.com" }), None).await;
+        }
+        assert_eq!(mailer.sent_count(), 3);
+    }
+
+    #[sqlx::test]
+    async fn email_start_is_rate_limited_per_ip(db: SqlitePool) {
+        let (app, _) = app_and_mailer(db);
+        for _ in 0..10 {
+            let res = post_json(&app, "/api/auth/email/start", json!({ "email": "x@example.com" }), None).await;
+            assert_eq!(res.status, StatusCode::OK);
+        }
+        let res = post_json(&app, "/api/auth/email/start", json!({ "email": "x@example.com" }), None).await;
+        assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS);
+    }
+
+    #[sqlx::test]
+    async fn email_admin_endpoints_are_admin_only(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db.clone());
+        assert_eq!(get(&app, "/api/admin/email", None).await.status, StatusCode::UNAUTHORIZED);
+        let viewer = signed_in(&app, &db, "viewer@example.com", "viewer").await;
+        assert_eq!(get(&app, "/api/admin/email", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&app, "/api/admin/email/test", json!({}), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(get(&app, "/api/admin/gmail/connect", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+
+        let admin = signed_in(&app, &db, "admin@example.com", "admin").await;
+        let res = get(&app, "/api/admin/email", Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.body, r#"{"backend":"log","sender":null}"#);
+        let res = post_json(&app, "/api/admin/email/test", json!({}), Some(&admin)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(mailer.last_sent().unwrap().to, "admin@example.com");
+    }
+
+    #[sqlx::test]
+    async fn dev_outbox_absent_unless_dev_login(db: SqlitePool) {
+        let config = Config { dev_login: false, ..test_config() };
+        let res = get(&app_with(db, &config), "/api/dev/outbox", None).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+        assert_eq!(res.body, r#"{"error":"not found"}"#);
     }
 }

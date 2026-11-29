@@ -7,6 +7,10 @@
 mod auth;
 mod cli;
 mod config;
+mod crypto;
+mod email;
+mod email_login;
+mod rate_limit;
 mod routes;
 mod session_store;
 

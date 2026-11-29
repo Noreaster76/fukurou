@@ -50,6 +50,17 @@ verified email address against `app_user`; anything else lands on
 `HttpOnly`, `SameSite=Lax` (and, in production, `Secure`) cookie, and every
 state-changing API request must come from our own origin.
 
+People without a Google account can sign in with a **6-digit code by email**
+(`src/email_login.rs`): 10-minute codes, stored only as keyed hashes, 5
+guesses per code, 3 codes per user per 15 minutes, per-IP limits, and the same
+answer whether or not an address is invited.
+
+**Email** goes out through the Gmail API from the owner's account
+(`src/email.rs`): an admin clicks **Connect Gmail** on the home page once,
+granting send-only access; the refresh token is stored encrypted with
+`APP_SECRET_KEY`. Outside production the `log` backend writes emails to the
+server log instead (`EMAIL_BACKEND=gmail|log` overrides).
+
 Create or promote an admin (the first one, or a recovery) from a terminal:
 
 ```sh
@@ -78,4 +89,7 @@ Rust binary, copy both into a slim Debian image. `docker-entrypoint.sh` takes
 ownership of the `/data` volume, then drops root and runs the server as the
 unprivileged `app` user. Configuration is environment variables (see
 `src/config.rs`): `DATABASE_URL`, `PORT`, `APP_ENV=production` (enables
-HSTS), `WEB_DIR` — set in `fly.toml` `[env]`; secrets go in `fly secrets`.
+HSTS), `PUBLIC_URL`, `WEB_DIR` — set in `fly.toml` `[env]`. Secrets go in
+`fly secrets`: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `APP_SECRET_KEY`
+(32 random bytes, base64 — `openssl rand -base64 32`; losing it means
+reconnecting Gmail).
