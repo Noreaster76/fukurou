@@ -120,3 +120,52 @@ export async function deletePasskey(id: number): Promise<string | null> {
 	const data = await res.json().catch(() => ({}));
 	return data.error ?? `failed (${res.status})`;
 }
+
+// --- Admin: users --------------------------------------------------------------
+
+export type AdminUser = {
+	id: number;
+	email: string;
+	name: string | null;
+	role: 'admin' | 'viewer';
+	created_at: string;
+	first_signed_in_at: string | null;
+	last_active_at: string | null;
+	deactivated_at: string | null;
+	invited_by: string | null;
+};
+
+export async function listUsers(): Promise<AdminUser[]> {
+	const res = await fetch('/api/admin/users');
+	if (!res.ok) throw new Error(`GET /api/admin/users failed: ${res.status}`);
+	return (await res.json()).users;
+}
+
+/** Run an admin change, doing the passkey step-up first if needed. Returns an
+ * error message, or null on success. */
+async function adminChange(url: string, body: unknown): Promise<string | null> {
+	await ensureStepUp();
+	const res = await postJson<{ error?: string }>(url, body);
+	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
+}
+
+export async function inviteUser(
+	email: string,
+	role: 'admin' | 'viewer',
+	sendEmail: boolean
+): Promise<{ error: string | null; emailed: boolean }> {
+	await ensureStepUp();
+	const res = await postJson<{ error?: string; emailed?: boolean }>('/api/admin/users', {
+		email,
+		role,
+		send_email: sendEmail
+	});
+	return res.ok
+		? { error: null, emailed: !!res.data.emailed }
+		: { error: res.data.error ?? `failed (${res.status})`, emailed: false };
+}
+
+export const setUserRole = (id: number, role: 'admin' | 'viewer') =>
+	adminChange(`/api/admin/users/${id}/role`, { role });
+export const deactivateUser = (id: number) => adminChange(`/api/admin/users/${id}/deactivate`, {});
+export const reactivateUser = (id: number) => adminChange(`/api/admin/users/${id}/reactivate`, {});

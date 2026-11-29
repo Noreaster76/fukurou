@@ -71,7 +71,10 @@
 			<Card.Content>
 				<p class="text-muted-foreground text-sm">Nest-box visits will appear here.</p>
 			</Card.Content>
-			<Card.Footer>
+			<Card.Footer class="flex flex-wrap gap-2">
+				{#if me.role === 'admin'}
+					<Button href="/admin/users" variant="secondary">Manage users</Button>
+				{/if}
 				<Button variant="outline" onclick={handleSignOut}>Sign out</Button>
 			</Card.Footer>
 		</Card.Root>
