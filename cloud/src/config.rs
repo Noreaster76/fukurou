@@ -4,7 +4,7 @@
 
 use anyhow::{Context, bail};
 
-use crate::crypto::Keys;
+use crate::{crypto::Keys, storage::Storage};
 
 pub struct Config {
     /// SQLite database, e.g. sqlite://data/fukurou.db (relative to the
@@ -32,6 +32,8 @@ pub struct Config {
     pub keys: Keys,
     /// Where email goes: Gmail (production default) or the log (otherwise).
     pub email_backend: EmailBackend,
+    /// The media bucket (from BUCKET_NAME etc.); `None` disables uploads.
+    pub storage: Option<Storage>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -101,6 +103,7 @@ impl Config {
             dev_login,
             keys,
             email_backend,
+            storage: Storage::from_env()?,
         })
     }
 }

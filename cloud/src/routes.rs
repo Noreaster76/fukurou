@@ -37,6 +37,7 @@ use crate::{
     email_login, passkeys,
     rate_limit::RateLimiter,
     session_store::SqliteSessionStore,
+    storage::Storage,
 };
 
 /// Shared state handed to every request handler. Cloning is cheap (the pool
@@ -55,6 +56,8 @@ pub struct AppState {
     pub webauthn: Arc<webauthn_rs::Webauthn>,
     /// The site's public address, for links in emails.
     pub public_url: Arc<str>,
+    /// The media bucket, if configured.
+    pub storage: Option<Storage>,
 }
 
 impl AppState {
@@ -84,6 +87,7 @@ impl AppState {
             email_verify_limit: Arc::new(RateLimiter::new(30, fifteen_minutes)),
             webauthn: Arc::new(build_webauthn(config)?),
             public_url: config.public_url.as_str().into(),
+            storage: config.storage.clone(),
         })
     }
 
@@ -240,6 +244,7 @@ mod tests {
             dev_login: true,
             keys: Keys::random(),
             email_backend: EmailBackend::Log,
+            storage: Some(Storage::fake()),
         }
     }
 

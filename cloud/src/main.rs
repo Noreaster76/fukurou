@@ -15,6 +15,7 @@ mod passkeys;
 mod rate_limit;
 mod routes;
 mod session_store;
+mod storage;
 
 use std::{str::FromStr, time::Duration};
 
