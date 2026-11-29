@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT u.id AS \"id!\", u.email, u.name, u.role, u.created_at, u.first_signed_in_at,\n                  u.last_active_at, u.deactivated_at, i.email AS \"invited_by?\"\n           FROM app_user u LEFT JOIN app_user i ON i.id = u.invited_by_user_id\n           ORDER BY u.deactivated_at IS NOT NULL, u.last_active_at IS NULL,\n                    u.last_active_at DESC, u.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "email",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "role"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "first_signed_in_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "first_signed_in_at"
+          }
+        }
+      },
+      {
+        "name": "last_active_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "last_active_at"
+          }
+        }
+      },
+      {
+        "name": "deactivated_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "deactivated_at"
+          }
+        }
+      },
+      {
+        "name": "invited_by?",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "email"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b396e5c95ddf32a2d2d3b3da2746ed83a039b7fb15d019ff1fc4c9fb6d3af2c1"
+}

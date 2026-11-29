@@ -29,6 +29,7 @@ use tower_http::{
 use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite, cookie::time::Duration};
 
 use crate::{
+    admin_users,
     auth::{self, Backend, Google},
     config::{Config, EmailBackend},
     crypto::Keys,
@@ -52,6 +53,8 @@ pub struct AppState {
     pub email_verify_limit: Arc<RateLimiter>,
     /// Passkey (WebAuthn) settings: which site passkeys belong to.
     pub webauthn: Arc<webauthn_rs::Webauthn>,
+    /// The site's public address, for links in emails.
+    pub public_url: Arc<str>,
 }
 
 impl AppState {
@@ -80,6 +83,7 @@ impl AppState {
             email_start_limit: Arc::new(RateLimiter::new(10, fifteen_minutes)),
             email_verify_limit: Arc::new(RateLimiter::new(30, fifteen_minutes)),
             webauthn: Arc::new(build_webauthn(config)?),
+            public_url: config.public_url.as_str().into(),
         })
     }
 
@@ -134,7 +138,11 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/admin/passkeys/register/start", post(passkeys::register_start))
         .route("/admin/passkeys/register/finish", post(passkeys::register_finish))
         .route("/admin/step-up/start", post(passkeys::step_up_start))
-        .route("/admin/step-up/finish", post(passkeys::step_up_finish));
+        .route("/admin/step-up/finish", post(passkeys::step_up_finish))
+        .route("/admin/users", get(admin_users::list).post(admin_users::invite))
+        .route("/admin/users/{id}/role", post(admin_users::set_role))
+        .route("/admin/users/{id}/deactivate", post(admin_users::deactivate))
+        .route("/admin/users/{id}/reactivate", post(admin_users::reactivate));
     if state.dev_login {
         tracing::warn!("DEV_LOGIN is on: /api/auth/dev-login signs anyone in by email");
         api = api
@@ -641,5 +649,140 @@ mod tests {
         assert_eq!(left, 0);
         let res = post_json(&app, "/api/admin/passkeys/register/start", json!({}), Some(&admin)).await;
         assert_eq!(res.status, StatusCode::OK);
+    }
+
+
+    // --- Admin: users -------------------------------------------------------
+
+    /// Sign in an (already invited) user via dev-login, optionally stepped up.
+    async fn sign_in_as(app: &Router, email: &str, step_up: bool) -> String {
+        let q = if step_up { "&step_up=1" } else { "" };
+        let res = get(app, &format!("/api/auth/dev-login?email={email}{q}"), None).await;
+        assert_eq!(res.headers[header::LOCATION], "/", "{email} should be able to sign in");
+        res.cookie()
+    }
+
+    async fn users_json(app: &Router, cookie: &str) -> serde_json::Value {
+        let res = get(app, "/api/admin/users", Some(cookie)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        serde_json::from_str(&res.body).unwrap()
+    }
+
+    async fn audit_actions(db: &SqlitePool) -> Vec<String> {
+        sqlx::query_scalar("SELECT action FROM audit_log ORDER BY id").fetch_all(db).await.unwrap()
+    }
+
+    #[sqlx::test]
+    async fn user_list_is_admin_only_and_changes_need_step_up(db: SqlitePool) {
+        let app = app(db.clone());
+        invite(&db, "boss@example.com", "admin").await;
+        invite(&db, "viewer@example.com", "viewer").await;
+        assert_eq!(get(&app, "/api/admin/users", None).await.status, StatusCode::UNAUTHORIZED);
+        let viewer = sign_in_as(&app, "viewer@example.com", false).await;
+        assert_eq!(get(&app, "/api/admin/users", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        let invite_body = json!({ "email": "new@example.com", "role": "viewer" });
+        assert_eq!(post_json(&app, "/api/admin/users", invite_body.clone(), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+
+        // An admin can list without a step-up, but changes need one.
+        let boss = sign_in_as(&app, "boss@example.com", false).await;
+        assert_eq!(users_json(&app, &boss).await["users"].as_array().unwrap().len(), 2);
+        let res = post_json(&app, "/api/admin/users", invite_body, Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        assert!(res.body.contains("step-up required"), "{}", res.body);
+        for path in ["/api/admin/users/2/role", "/api/admin/users/2/deactivate", "/api/admin/users/2/reactivate"] {
+            let res = post_json(&app, path, json!({ "role": "admin" }), Some(&boss)).await;
+            assert_eq!(res.status, StatusCode::FORBIDDEN, "{path}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn admin_invites_a_viewer_who_can_then_sign_in(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db.clone());
+        invite(&db, "boss@example.com", "admin").await;
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+
+        let res = post_json(&app, "/api/admin/users", json!({ "email": " New.Person@Example.com ", "role": "viewer", "send_email": true }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+        assert!(res.body.contains(r#""emailed":true"#));
+        let mail = mailer.last_sent().unwrap();
+        assert_eq!(mail.to, "new.person@example.com");
+        assert!(mail.subject.contains("invited you to fukurō"));
+        assert!(mail.body.contains("http://localhost:3000"), "invite links to the site: {}", mail.body);
+
+        let users = users_json(&app, &boss).await;
+        let new = users["users"].as_array().unwrap().iter().find(|u| u["email"] == "new.person@example.com").unwrap();
+        assert_eq!(new["role"], "viewer");
+        assert_eq!(new["invited_by"], "boss@example.com");
+        assert!(new["last_active_at"].is_null());
+
+        // The invitee can sign in, as a viewer.
+        let viewer = sign_in_as(&app, "new.person@example.com", false).await;
+        let me = get(&app, "/api/me", Some(&viewer)).await;
+        assert!(me.body.contains(r#""role":"viewer""#));
+
+        // Duplicates and bad input are refused.
+        let res = post_json(&app, "/api/admin/users", json!({ "email": "NEW.PERSON@example.com", "role": "viewer" }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::CONFLICT);
+        let res = post_json(&app, "/api/admin/users", json!({ "email": "not-an-email", "role": "viewer" }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST);
+        let res = post_json(&app, "/api/admin/users", json!({ "email": "x@example.com", "role": "owner" }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST);
+        assert_eq!(audit_actions(&db).await, vec!["user.invite.viewer"]);
+    }
+
+    #[sqlx::test]
+    async fn deactivating_ends_access_and_reactivating_restores_it(db: SqlitePool) {
+        let (app, mailer) = app_and_mailer(db.clone());
+        invite(&db, "boss@example.com", "admin").await;
+        invite(&db, "viewer@example.com", "viewer").await;
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+        let viewer = sign_in_as(&app, "viewer@example.com", false).await;
+        // An outstanding sign-in code should die with the access.
+        post_json(&app, "/api/auth/email/start", json!({ "email": "viewer@example.com" }), None).await;
+        let code = code_from(&mailer);
+
+        let res = post_json(&app, "/api/admin/users/2/deactivate", json!({}), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT);
+        assert_eq!(get(&app, "/api/me", Some(&viewer)).await.status, StatusCode::UNAUTHORIZED);
+        let res = post_json(&app, "/api/auth/email/verify", json!({ "email": "viewer@example.com", "code": code }), None).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+        let res = get(&app, "/api/auth/dev-login?email=viewer@example.com", None).await;
+        assert_eq!(res.headers[header::LOCATION], "/not-invited");
+        // Deactivated people sort last.
+        let users = users_json(&app, &boss).await;
+        assert_eq!(users["users"][1]["email"], "viewer@example.com");
+        assert!(users["users"][1]["deactivated_at"].is_string());
+
+        let res = post_json(&app, "/api/admin/users/2/reactivate", json!({}), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT);
+        sign_in_as(&app, "viewer@example.com", false).await;
+        assert_eq!(audit_actions(&db).await, vec!["user.deactivate", "user.reactivate"]);
+    }
+
+    #[sqlx::test]
+    async fn the_last_admin_cannot_be_removed_or_demoted(db: SqlitePool) {
+        let app = app(db.clone());
+        invite(&db, "boss@example.com", "admin").await;
+        invite(&db, "viewer@example.com", "viewer").await;
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+        // Not yourself…
+        let res = post_json(&app, "/api/admin/users/1/deactivate", json!({}), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::CONFLICT);
+        assert!(res.body.contains("yourself"));
+        // …and not the last admin's role.
+        let res = post_json(&app, "/api/admin/users/1/role", json!({ "role": "viewer" }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::CONFLICT);
+        assert!(res.body.contains("last admin"));
+        // With a second admin, demoting yourself works (and ends your admin session).
+        let res = post_json(&app, "/api/admin/users/2/role", json!({ "role": "admin" }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT);
+        let res = post_json(&app, "/api/admin/users/1/role", json!({ "role": "viewer" }), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT);
+        assert_eq!(get(&app, "/api/me", Some(&boss)).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(audit_actions(&db).await, vec!["user.role.admin", "user.role.viewer"]);
+        // Unknown users are a 404.
+        let new_admin = sign_in_as(&app, "viewer@example.com", true).await;
+        let res = post_json(&app, "/api/admin/users/99/deactivate", json!({}), Some(&new_admin)).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
     }
 }

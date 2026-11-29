@@ -4,6 +4,7 @@
 //! database (running any pending migrations), build the HTTP router, and serve
 //! until asked to stop.
 
+mod admin_users;
 mod auth;
 mod cli;
 mod config;
