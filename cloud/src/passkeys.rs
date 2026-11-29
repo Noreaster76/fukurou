@@ -66,7 +66,7 @@ async fn passkey_count(db: &SqlitePool, user_id: i64) -> sqlx::Result<i64> {
     sqlx::query_scalar!("SELECT count(*) FROM passkey WHERE user_id = ?", user_id).fetch_one(db).await
 }
 
-async fn grant_step_up(session: &Session, user_id: i64) -> Result<(), AppError> {
+pub(crate) async fn grant_step_up(session: &Session, user_id: i64) -> Result<(), AppError> {
     session.insert(STEP_UP_KEY, StepUp { user_id, until: now() + STEP_UP_SECS }).await?;
     Ok(())
 }

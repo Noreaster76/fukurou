@@ -346,14 +346,25 @@ pub async fn google_callback(
 #[derive(Deserialize)]
 pub struct DevLogin {
     email: String,
+    /// `step_up=1`: also mark the session as passkey-checked (tests can't
+    /// perform a real passkey ceremony everywhere).
+    #[serde(default)]
+    step_up: Option<u8>,
 }
 
 pub async fn dev_login(
     State(state): State<AppState>,
     auth: AuthSession,
+    session: Session,
     Query(query): Query<DevLogin>,
 ) -> Result<Response, AppError> {
-    sign_in(&auth, &state.db, query.email, None).await
+    let response = sign_in(&auth, &state.db, query.email, None).await?;
+    if query.step_up == Some(1) {
+        if let Some(user) = auth.user().await {
+            crate::passkeys::grant_step_up(&session, user.id).await?;
+        }
+    }
+    Ok(response)
 }
 
 /// Sign in by redirect (Google, dev-login): home if invited, else "not invited".
