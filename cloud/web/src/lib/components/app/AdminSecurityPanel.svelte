@@ -33,18 +33,45 @@
 			await action();
 			note = success;
 		} catch (e) {
-			// The browser throws NotAllowedError when the person cancels its prompt.
-			note = e instanceof DOMException && e.name === 'NotAllowedError' ? 'Cancelled.' : `${(e as Error).message}`;
+			// The browser throws NotAllowedError when the person cancels its
+			// prompt, and InvalidStateError when this device already holds one of
+			// our passkeys (we ask it to exclude those).
+			if (e instanceof DOMException && e.name === 'NotAllowedError') note = 'Cancelled.';
+			else if (e instanceof DOMException && e.name === 'InvalidStateError')
+				note = 'This device already has a passkey for fukurō.';
+			else note = (e as Error).message;
 		} finally {
 			await refresh();
 			busy = false;
 		}
 	}
 
-	const add = () => run(() => enrollPasskey(newName), 'Passkey added.');
+	// Adding a second passkey, or removing one, needs this session unlocked
+	// first. Do that check automatically; if this device has no passkey to
+	// check with, say how to add it instead.
+	const NO_PASSKEY_HERE =
+		'This device has no passkey for fukurō yet. To add one, click Add on a device that ' +
+		'already has a passkey, and choose “Use a phone or tablet” to create it on this one.';
+
+	async function unlockIfNeeded() {
+		if (!status || status.passkeys.length === 0 || unlockedUntil) return;
+		try {
+			await verifyPasskey();
+		} catch (e) {
+			if (e instanceof DOMException && e.name === 'NotAllowedError') throw new Error(NO_PASSKEY_HERE);
+			throw e;
+		}
+	}
+
+	const add = () =>
+		run(async () => {
+			await unlockIfNeeded();
+			await enrollPasskey(newName);
+		}, 'Passkey added.');
 	const verify = () => run(verifyPasskey, 'Verified.');
 	const remove = (id: number) =>
 		run(async () => {
+			await unlockIfNeeded();
 			const error = await deletePasskey(id);
 			if (error) throw new Error(error);
 		}, 'Passkey removed.');
