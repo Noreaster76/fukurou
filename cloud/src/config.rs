@@ -13,8 +13,22 @@ pub struct Config {
     pub db_max_connections: u32,
     /// Directory holding the built SvelteKit app (web/build).
     pub web_dir: String,
-    /// True in production: enables HSTS and other HTTPS-only behavior.
+    /// True in production: enables HSTS, Secure cookies, and other
+    /// HTTPS-only behavior.
     pub production: bool,
+    /// The site's public origin, e.g. https://fukurou.fly.dev — used for the
+    /// Google redirect URL and to reject cross-site requests. No trailing slash.
+    pub public_url: String,
+    /// "Sign in with Google". `None` disables it (e.g. in tests).
+    pub google: Option<GoogleConfig>,
+    /// Development/test-only sign-in shortcut (`/api/auth/dev-login`), so
+    /// browser tests can sign in without Google. Refused in production.
+    pub dev_login: bool,
+}
+
+pub struct GoogleConfig {
+    pub client_id: String,
+    pub client_secret: String,
 }
 
 impl Config {
@@ -32,6 +46,20 @@ impl Config {
             Ok("development") | Err(_) => false,
             Ok(other) => bail!("APP_ENV must be 'production' or 'development', not {other:?}"),
         };
+        let public_url = match std::env::var("PUBLIC_URL") {
+            Ok(url) => url.trim_end_matches('/').to_owned(),
+            Err(_) if production => bail!("PUBLIC_URL must be set in production"),
+            Err(_) => format!("http://localhost:{port}"),
+        };
+        let google = match (non_empty("GOOGLE_CLIENT_ID"), non_empty("GOOGLE_CLIENT_SECRET")) {
+            (Some(client_id), Some(client_secret)) => Some(GoogleConfig { client_id, client_secret }),
+            (None, None) => None,
+            _ => bail!("set both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET, or neither"),
+        };
+        let dev_login = std::env::var("DEV_LOGIN").as_deref() == Ok("1");
+        if production && dev_login {
+            bail!("DEV_LOGIN must never be enabled in production");
+        }
         Ok(Self {
             database_url,
             port,
@@ -39,8 +67,15 @@ impl Config {
             db_max_connections: 5,
             web_dir: std::env::var("WEB_DIR").unwrap_or_else(|_| "web/build".into()),
             production,
+            public_url,
+            google,
+            dev_login,
         })
     }
+}
+
+fn non_empty(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|v| !v.trim().is_empty())
 }
 
 /// Minimal .env loader: KEY=VALUE lines, `#` comments. Variables already set in

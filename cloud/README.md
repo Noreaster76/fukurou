@@ -42,6 +42,27 @@ npm run test:e2e                # Playwright: real browser (desktop + phone)
 
 Playwright needs its browser once: `npx playwright install chromium`.
 
+## Sign-in and admin commands
+
+Access is invite-only (see `src/auth.rs`): "Sign in with Google" checks the
+verified email address against `app_user`; anything else lands on
+`/not-invited`. Sessions are server-side (SQLite `session` table) behind an
+`HttpOnly`, `SameSite=Lax` (and, in production, `Secure`) cookie, and every
+state-changing API request must come from our own origin.
+
+Create or promote an admin (the first one, or a recovery) from a terminal:
+
+```sh
+# production
+fly ssh console -C "/app/docker-entrypoint.sh /app/fukurou-cloud create-admin you@example.com"
+# local
+cargo run -- create-admin you@example.com
+```
+
+Locally (never in production), `DEV_LOGIN=1` enables
+`/api/auth/dev-login?email=…`, a Google-free sign-in used by the Playwright
+tests.
+
 ## Deploy
 
 ```sh

@@ -13,6 +13,7 @@ primary_region = "ewr"
 
 [env]
   APP_ENV = "production"
+  PUBLIC_URL = "https://fukurou.fly.dev"
   PORT = "8080"
   DATABASE_URL = "sqlite:///data/fukurou.db"
   RUST_LOG = "info"

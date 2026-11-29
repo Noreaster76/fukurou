@@ -20,9 +20,13 @@ export default defineConfig({
 		{ name: 'phone', use: { ...devices['Pixel 7'] } }
 	],
 	webServer: {
-		// Build the front end, then run the Rust server on a separate port so it
-		// doesn't collide with a dev server on :3000.
-		command: 'npm run build && cd .. && PORT=3001 cargo run --quiet',
+		// Build the front end; start from a fresh test database with one invited
+		// admin; run the Rust server on :3001 (so it doesn't collide with a dev
+		// server on :3000) with the dev-only sign-in shortcut enabled.
+		command:
+			'npm run build && cd .. && rm -f data/e2e.db* && ' +
+			'export DATABASE_URL=sqlite://data/e2e.db PORT=3001 DEV_LOGIN=1 && ' +
+			'cargo run --quiet -- create-admin e2e-admin@example.com && cargo run --quiet',
 		url: 'http://localhost:3001/healthz',
 		reuseExistingServer: !process.env.CI,
 		timeout: 300_000,

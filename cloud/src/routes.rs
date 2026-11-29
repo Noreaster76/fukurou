@@ -1,17 +1,22 @@
 //! HTTP routes and the middleware around them.
 //!
 //! Layout:
-//!   /healthz      liveness + database check (for Fly.io and monitoring)
-//!   /api/...      JSON API used by the Svelte front end (added in later steps)
+//!   /healthz              liveness + database check (for Fly.io and monitoring)
+//!   /api/me               who is signed in
+//!   /api/auth/...         sign-in (Google), sign-out, dev-only shortcut
 //!   everything else: the built Svelte app; unknown paths get index.html so
 //!                    the front end's own router can handle them.
+
+use std::sync::Arc;
 
 use axum::{
     Json, Router,
     extract::State,
     http::{HeaderName, HeaderValue, StatusCode, header},
-    routing::get,
+    middleware,
+    routing::{get, post},
 };
+use axum_login::AuthManagerLayerBuilder;
 use serde_json::json;
 use sqlx::SqlitePool;
 use tower_http::{
@@ -20,21 +25,72 @@ use tower_http::{
     set_header::SetResponseHeaderLayer,
     trace::TraceLayer,
 };
+use tower_sessions::{Expiry, SessionManagerLayer, cookie::SameSite, cookie::time::Duration};
 
-use crate::config::Config;
+use crate::{
+    auth::{self, Backend, Google},
+    config::Config,
+    session_store::SqliteSessionStore,
+};
 
-/// Shared state handed to every request handler. Cloning is cheap: the pool
-/// is a reference-counted handle.
+/// Shared state handed to every request handler. Cloning is cheap (the pool
+/// and `Arc` are reference-counted handles).
 #[derive(Clone)]
 pub struct AppState {
     pub db: SqlitePool,
+    pub google: Option<Arc<Google>>,
+    pub allowed_origins: Arc<Vec<HeaderValue>>,
+    pub dev_login: bool,
+}
+
+impl AppState {
+    pub fn new(db: SqlitePool, config: &Config) -> anyhow::Result<Self> {
+        let google = match &config.google {
+            Some(g) => Some(Arc::new(Google::new(g, &config.public_url)?)),
+            None => None,
+        };
+        Ok(Self {
+            db,
+            google,
+            allowed_origins: Arc::new(auth::allowed_origins(&config.public_url, config.production)),
+            dev_login: config.dev_login,
+        })
+    }
 }
 
 pub fn router(state: AppState, config: &Config) -> Router {
+    // Sessions: the browser gets only a random ID in an HttpOnly cookie
+    // (invisible to page scripts), Secure (HTTPS-only) in production, and
+    // SameSite=Lax (not sent on cross-site form posts). Idle sessions expire
+    // after 30 days.
+    let sessions = SessionManagerLayer::new(SqliteSessionStore::new(state.db.clone()))
+        .with_name("fukurou_session")
+        .with_secure(config.production)
+        .with_http_only(true)
+        .with_same_site(SameSite::Lax)
+        .with_expiry(Expiry::OnInactivity(Duration::days(30)));
+    let auth_layer = AuthManagerLayerBuilder::new(Backend::new(state.db.clone()), sessions).build();
+
+    let mut api = Router::new()
+        .route("/me", get(auth::me))
+        .route("/auth/logout", post(auth::logout))
+        .route("/auth/google/start", get(auth::google_start))
+        .route("/auth/google/callback", get(auth::google_callback));
+    if state.dev_login {
+        tracing::warn!("DEV_LOGIN is on: /api/auth/dev-login signs anyone in by email");
+        api = api.route("/auth/dev-login", get(auth::dev_login));
+    }
+    let api = api
+        .fallback(api_not_found)
+        // Layers run outside-in from the last one added: sessions/auth first,
+        // then the cross-site guard, then the handler.
+        .layer(middleware::from_fn_with_state(state.clone(), auth::require_same_origin))
+        .layer(auth_layer)
+        // API answers are per-user; never let a browser or proxy cache them.
+        .layer(SetResponseHeaderLayer::overriding(header::CACHE_CONTROL, HeaderValue::from_static("no-store")));
+
     let index = format!("{}/index.html", config.web_dir);
     let spa = ServeDir::new(&config.web_dir).fallback(ServeFile::new(index));
-
-    let api = Router::new().fallback(api_not_found);
 
     let mut app = Router::new()
         .route("/healthz", get(healthz))
@@ -97,59 +153,218 @@ async fn api_not_found() -> (StatusCode, Json<serde_json::Value>) {
 mod tests {
     use super::*;
     use axum::body::Body;
-    use axum::http::Request;
+    use axum::http::{HeaderMap, Request};
     use http_body_util::BodyExt;
     use tower::ServiceExt; // for `oneshot`: send one request to the router
+
+    const ORIGIN: &str = "http://localhost:3000";
 
     fn test_config() -> Config {
         Config {
             database_url: String::new(),
-            port: 0,
+            port: 3000,
             db_max_connections: 1,
             web_dir: "web/build".into(),
             production: false,
+            public_url: ORIGIN.into(),
+            google: None,
+            dev_login: true,
         }
     }
 
-    async fn get(app: Router, path: &str) -> (StatusCode, axum::http::HeaderMap, String) {
-        let res = app.oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+    fn app_with(db: SqlitePool, config: &Config) -> Router {
+        router(AppState::new(db, config).unwrap(), config)
+    }
+
+    fn app(db: SqlitePool) -> Router {
+        app_with(db, &test_config())
+    }
+
+    struct Res {
+        status: StatusCode,
+        headers: HeaderMap,
+        body: String,
+    }
+
+    impl Res {
+        /// The session cookie a response set, as a `Cookie:` header value.
+        fn cookie(&self) -> String {
+            let set = self.headers.get(header::SET_COOKIE).expect("no Set-Cookie").to_str().unwrap();
+            set.split(';').next().unwrap().to_owned()
+        }
+    }
+
+    async fn send(app: &Router, req: Request<Body>) -> Res {
+        let res = app.clone().oneshot(req).await.unwrap();
         let (parts, body) = res.into_parts();
         let bytes = body.collect().await.unwrap().to_bytes();
-        (parts.status, parts.headers, String::from_utf8_lossy(&bytes).into_owned())
+        Res { status: parts.status, headers: parts.headers, body: String::from_utf8_lossy(&bytes).into_owned() }
+    }
+
+    async fn get(app: &Router, path: &str, cookie: Option<&str>) -> Res {
+        let mut req = Request::get(path);
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        send(app, req.body(Body::empty()).unwrap()).await
+    }
+
+    async fn post(app: &Router, path: &str, cookie: Option<&str>, origin: Option<&str>) -> Res {
+        let mut req = Request::post(path);
+        if let Some(c) = cookie {
+            req = req.header(header::COOKIE, c);
+        }
+        if let Some(o) = origin {
+            req = req.header(header::ORIGIN, o);
+        }
+        send(app, req.body(Body::empty()).unwrap()).await
+    }
+
+    /// Invite a user and sign them in via the dev-login route; returns the cookie.
+    async fn signed_in(app: &Router, db: &SqlitePool, email: &str, role: &str) -> String {
+        sqlx::query("INSERT INTO app_user (email, role) VALUES (?, ?)").bind(email).bind(role).execute(db).await.unwrap();
+        let res = get(app, &format!("/api/auth/dev-login?email={email}"), None).await;
+        assert_eq!(res.status, StatusCode::SEE_OTHER);
+        assert_eq!(res.headers[header::LOCATION], "/");
+        res.cookie()
     }
 
     #[sqlx::test]
     async fn healthz_reports_ok_with_database(db: SqlitePool) {
-        let app = router(AppState { db }, &test_config());
-        let (status, _, body) = get(app, "/healthz").await;
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, r#"{"status":"ok"}"#);
+        let res = get(&app(db), "/healthz", None).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.body, r#"{"status":"ok"}"#);
     }
 
     #[sqlx::test]
     async fn unknown_api_path_is_json_404(db: SqlitePool) {
-        let app = router(AppState { db }, &test_config());
-        let (status, _, body) = get(app, "/api/does-not-exist").await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(body, r#"{"error":"not found"}"#);
+        let res = get(&app(db), "/api/does-not-exist", None).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+        assert_eq!(res.body, r#"{"error":"not found"}"#);
     }
 
     #[sqlx::test]
     async fn security_headers_on_every_response(db: SqlitePool) {
-        let app = router(AppState { db }, &test_config());
-        let (_, headers, _) = get(app, "/healthz").await;
-        let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        let res = get(&app(db), "/healthz", None).await;
+        let csp = res.headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
         assert!(csp.contains("frame-ancestors 'none'"), "CSP was {csp}");
-        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(res.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
         // HSTS only in production.
-        assert!(!headers.contains_key(header::STRICT_TRANSPORT_SECURITY));
+        assert!(!res.headers.contains_key(header::STRICT_TRANSPORT_SECURITY));
     }
 
     #[sqlx::test]
-    async fn hsts_in_production(db: SqlitePool) {
-        let config = Config { production: true, ..test_config() };
-        let app = router(AppState { db }, &config);
-        let (_, headers, _) = get(app, "/healthz").await;
-        assert!(headers.contains_key(header::STRICT_TRANSPORT_SECURITY));
+    async fn hsts_and_secure_cookies_in_production(db: SqlitePool) {
+        sqlx::query("INSERT INTO app_user (email, role) VALUES ('a@example.com', 'admin')").execute(&db).await.unwrap();
+        let config = Config { production: true, public_url: "https://fukurou.example".into(), ..test_config() };
+        let app = app_with(db, &config);
+        let res = get(&app, "/healthz", None).await;
+        assert!(res.headers.contains_key(header::STRICT_TRANSPORT_SECURITY));
+        // (dev-login is on in this synthetic config only to obtain a cookie;
+        // real production config refuses DEV_LOGIN.)
+        let res = get(&app, "/api/auth/dev-login?email=a@example.com", None).await;
+        let cookie = res.headers[header::SET_COOKIE].to_str().unwrap();
+        assert!(cookie.contains("Secure") && cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"), "{cookie}");
+    }
+
+    #[sqlx::test]
+    async fn me_is_401_when_signed_out(db: SqlitePool) {
+        let res = get(&app(db), "/api/me", None).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(res.headers[header::CACHE_CONTROL], "no-store");
+    }
+
+    #[sqlx::test]
+    async fn invited_user_can_sign_in(db: SqlitePool) {
+        let app = app(db.clone());
+        let cookie = signed_in(&app, &db, "Owl.Fan@Example.com", "viewer").await;
+        let res = get(&app, "/api/me", Some(&cookie)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        let me: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        assert_eq!(me["email"], "Owl.Fan@Example.com");
+        assert_eq!(me["role"], "viewer");
+        let (first, last): (Option<String>, Option<String>) =
+            sqlx::query_as("SELECT first_signed_in_at, last_active_at FROM app_user").fetch_one(&db).await.unwrap();
+        assert!(first.is_some() && last.is_some());
+    }
+
+    #[sqlx::test]
+    async fn email_match_ignores_case(db: SqlitePool) {
+        let app = app(db.clone());
+        sqlx::query("INSERT INTO app_user (email, role) VALUES ('owl@example.com', 'viewer')").execute(&db).await.unwrap();
+        let res = get(&app, "/api/auth/dev-login?email=OWL@EXAMPLE.COM", None).await;
+        assert_eq!(res.headers[header::LOCATION], "/");
+    }
+
+    #[sqlx::test]
+    async fn uninvited_email_is_refused(db: SqlitePool) {
+        let res = get(&app(db), "/api/auth/dev-login?email=stranger@example.com", None).await;
+        assert_eq!(res.status, StatusCode::SEE_OTHER);
+        assert_eq!(res.headers[header::LOCATION], "/not-invited");
+    }
+
+    #[sqlx::test]
+    async fn deactivated_user_is_signed_out_on_next_request(db: SqlitePool) {
+        let app = app(db.clone());
+        let cookie = signed_in(&app, &db, "gone@example.com", "viewer").await;
+        sqlx::query("UPDATE app_user SET deactivated_at = 'now'").execute(&db).await.unwrap();
+        let res = get(&app, "/api/me", Some(&cookie)).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+        // …and can't sign back in.
+        let res = get(&app, "/api/auth/dev-login?email=gone@example.com", None).await;
+        assert_eq!(res.headers[header::LOCATION], "/not-invited");
+    }
+
+    #[sqlx::test]
+    async fn role_change_invalidates_sessions(db: SqlitePool) {
+        let app = app(db.clone());
+        let cookie = signed_in(&app, &db, "boss@example.com", "admin").await;
+        sqlx::query("UPDATE app_user SET role = 'viewer'").execute(&db).await.unwrap();
+        let res = get(&app, "/api/me", Some(&cookie)).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn logout_requires_same_origin(db: SqlitePool) {
+        let app = app(db.clone());
+        let cookie = signed_in(&app, &db, "a@example.com", "viewer").await;
+        // A cross-site attempt (or no Origin at all) is refused…
+        let res = post(&app, "/api/auth/logout", Some(&cookie), Some("https://evil.example")).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        let res = post(&app, "/api/auth/logout", Some(&cookie), None).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN);
+        assert_eq!(get(&app, "/api/me", Some(&cookie)).await.status, StatusCode::OK);
+        // …while our own page's request works and ends the session.
+        let res = post(&app, "/api/auth/logout", Some(&cookie), Some(ORIGIN)).await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT);
+        assert_eq!(get(&app, "/api/me", Some(&cookie)).await.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[sqlx::test]
+    async fn dev_login_absent_unless_enabled(db: SqlitePool) {
+        let config = Config { dev_login: false, ..test_config() };
+        let res = get(&app_with(db, &config), "/api/auth/dev-login?email=a@example.com", None).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn google_routes_404_when_not_configured(db: SqlitePool) {
+        let res = get(&app(db), "/api/auth/google/start", None).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+    }
+
+    #[sqlx::test]
+    async fn create_admin_invites_then_promotes(db: SqlitePool) {
+        let msg = crate::cli::create_admin(&db, "  First.Admin@Example.com ").await.unwrap();
+        assert!(msg.contains("invited first.admin@example.com"), "{msg}");
+        sqlx::query("UPDATE app_user SET role = 'viewer', deactivated_at = 'x'").execute(&db).await.unwrap();
+        let msg = crate::cli::create_admin(&db, "first.admin@example.com").await.unwrap();
+        assert!(msg.contains("now an active admin"), "{msg}");
+        let (role, deactivated): (String, Option<String>) =
+            sqlx::query_as("SELECT role, deactivated_at FROM app_user").fetch_one(&db).await.unwrap();
+        assert_eq!((role.as_str(), deactivated), ("admin", None));
+        assert!(crate::cli::create_admin(&db, "not an email").await.is_err());
+        let audits: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_log").fetch_one(&db).await.unwrap();
+        assert_eq!(audits, 2);
     }
 }

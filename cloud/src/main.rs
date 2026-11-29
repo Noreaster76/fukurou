@@ -4,13 +4,17 @@
 //! database (running any pending migrations), build the HTTP router, and serve
 //! until asked to stop.
 
+mod auth;
+mod cli;
 mod config;
 mod routes;
+mod session_store;
 
 use std::{str::FromStr, time::Duration};
 
 use anyhow::Context;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
+use tower_sessions::ExpiredDeletion;
 use tracing_subscriber::EnvFilter;
 
 /// `#[tokio::main]` turns this async function into a normal `main` that starts
@@ -48,7 +52,25 @@ async fn main() -> anyhow::Result<()> {
         .await
         .context("running database migrations")?;
 
-    let app = routes::router(routes::AppState { db }, &config);
+    // `fukurou-cloud <command> …` runs a one-off admin command and exits.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        return cli::run(&db, &args).await;
+    }
+
+    // Delete expired sessions once an hour, in the background.
+    let store = session_store::SqliteSessionStore::new(db.clone());
+    tokio::spawn(async move {
+        let mut every_hour = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            every_hour.tick().await;
+            if let Err(err) = store.delete_expired().await {
+                tracing::warn!(%err, "deleting expired sessions failed");
+            }
+        }
+    });
+
+    let app = routes::router(routes::AppState::new(db, &config)?, &config);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port))
         .await

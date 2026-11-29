@@ -1,37 +1,75 @@
 <script lang="ts">
-	// Placeholder home page for the skeleton: shows whether the server and its
-	// database are reachable. Replaced by the visit list in phase 2.
-	let status = $state<'checking' | 'ok' | 'down'>('checking');
+	import { page } from '$app/state';
+	import { getMe, signOut, googleSignInUrl, type Me } from '#lib/api.js';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Card from '#lib/components/ui/card/index.js';
+
+	// 'loading' until we know whether anyone is signed in.
+	let me = $state<Me | null | 'loading'>('loading');
+	let failed = $state(false);
 
 	$effect(() => {
-		fetch('/healthz')
-			.then((r) => (status = r.ok ? 'ok' : 'down'))
-			.catch(() => (status = 'down'));
+		getMe()
+			.then((m) => (me = m))
+			.catch(() => (failed = true));
 	});
+
+	async function handleSignOut() {
+		await signOut();
+		me = null;
+	}
+
+	// Set by the server when a Google sign-in didn't complete.
+	const signinMessages: Record<string, string> = {
+		cancelled: 'Sign-in was cancelled.',
+		failed: 'Sign-in failed. Please try again.',
+		'unverified-email': 'That Google account’s email address isn’t verified.'
+	};
+	const signinMessage = $derived(signinMessages[page.url.searchParams.get('signin') ?? ''] ?? null);
 </script>
 
 <svelte:head>
 	<title>fukurō</title>
 </svelte:head>
 
-<main>
-	<h1>🦉 fukurō</h1>
-	<p data-testid="server-status">
-		{#if status === 'checking'}
-			Checking server…
-		{:else if status === 'ok'}
-			Server and database are up.
-		{:else}
-			Server unavailable.
-		{/if}
-	</p>
-</main>
+<main class="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 p-4">
+	<h1 class="text-center text-3xl font-semibold tracking-tight">🦉 fukurō</h1>
 
-<style>
-	main {
-		max-width: 40rem;
-		margin: 3rem auto;
-		padding: 0 1rem;
-		font-family: system-ui, sans-serif;
-	}
-</style>
+	{#if failed}
+		<Card.Root>
+			<Card.Content>
+				<p data-testid="load-error">Couldn’t reach the server. Please reload the page.</p>
+			</Card.Content>
+		</Card.Root>
+	{:else if me === 'loading'}
+		<p class="text-muted-foreground text-center">Loading…</p>
+	{:else if me}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>Welcome{me.name ? `, ${me.name}` : ''}</Card.Title>
+				<Card.Description data-testid="signed-in-as">
+					Signed in as {me.email}{me.role === 'admin' ? ' (admin)' : ''}
+				</Card.Description>
+			</Card.Header>
+			<Card.Content>
+				<p class="text-muted-foreground text-sm">Nest-box visits will appear here.</p>
+			</Card.Content>
+			<Card.Footer>
+				<Button variant="outline" onclick={handleSignOut}>Sign out</Button>
+			</Card.Footer>
+		</Card.Root>
+	{:else}
+		<Card.Root>
+			<Card.Header>
+				<Card.Title>Sign in</Card.Title>
+				<Card.Description>Access is by invitation only.</Card.Description>
+			</Card.Header>
+			<Card.Content class="flex flex-col gap-3">
+				{#if signinMessage}
+					<p class="text-destructive text-sm" data-testid="signin-message">{signinMessage}</p>
+				{/if}
+				<Button href={googleSignInUrl} class="w-full">Sign in with Google</Button>
+			</Card.Content>
+		</Card.Root>
+	{/if}
+</main>

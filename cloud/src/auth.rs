@@ -1,0 +1,385 @@
+//! Sign-in: invite-only accounts, "Sign in with Google", sessions, and the
+//! guard against cross-site requests.
+//!
+//! How a Google sign-in works (OpenID Connect "authorization code" flow):
+//!  1. GET /api/auth/google/start — we make a random `state` (anti-forgery),
+//!     `nonce` (ties Google's answer to this attempt) and PKCE verifier (proves
+//!     the code is redeemed by whoever started the flow), keep them in the
+//!     session, and redirect the browser to Google.
+//!  2. Google asks the person to choose an account, then redirects back to
+//!     GET /api/auth/google/callback?code=…&state=….
+//!  3. We check `state`, trade the code (plus the PKCE verifier) for an ID
+//!     token directly with Google, verify the token's signature and nonce, and
+//!     read the verified email address.
+//!  4. If that email belongs to an active, invited user, we log them in
+//!     (axum-login gives the session a fresh ID); otherwise they see
+//!     "not invited".
+
+use anyhow::{Context, anyhow};
+use axum::{
+    Json,
+    extract::{Query, Request, State},
+    http::{HeaderValue, Method, StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Redirect, Response},
+};
+use axum_login::{AuthUser, AuthnBackend, UserId};
+use openidconnect::{
+    AuthorizationCode, ClientId, ClientSecret, CsrfToken, EndpointMaybeSet, EndpointNotSet,
+    EndpointSet, IssuerUrl, Nonce, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
+    TokenResponse,
+    core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::SqlitePool;
+use tokio::sync::OnceCell;
+use tower_sessions::Session;
+
+use crate::{config::GoogleConfig, routes::AppState};
+
+// ---------------------------------------------------------------------------
+// Users and the axum-login backend
+// ---------------------------------------------------------------------------
+
+/// A signed-in user, as loaded from `app_user`.
+#[derive(Clone, Debug, Serialize)]
+pub struct User {
+    pub id: i64,
+    pub email: String,
+    pub name: Option<String>,
+    pub role: String,
+    /// Changing this invalidates existing sessions (axum-login compares it on
+    /// every request). It covers email and role, so a demoted admin is signed
+    /// out everywhere.
+    #[serde(skip)]
+    auth_hash: Vec<u8>,
+}
+
+type UserRow = (i64, String, Option<String>, String);
+
+impl From<UserRow> for User {
+    fn from((id, email, name, role): UserRow) -> Self {
+        let auth_hash = format!("{email}|{role}").into_bytes();
+        Self { id, email, name, role, auth_hash }
+    }
+}
+
+impl AuthUser for User {
+    type Id = i64;
+    fn id(&self) -> i64 {
+        self.id
+    }
+    fn session_auth_hash(&self) -> &[u8] {
+        &self.auth_hash
+    }
+}
+
+/// What a sign-in method proves about a person: a verified email address.
+pub struct Credentials {
+    pub verified_email: String,
+}
+
+/// Tells axum-login how to find users. `get_user` runs on every request that
+/// carries a session, so a deactivated user is signed out on their next click.
+#[derive(Clone)]
+pub struct Backend {
+    db: SqlitePool,
+}
+
+impl Backend {
+    pub fn new(db: SqlitePool) -> Self {
+        Self { db }
+    }
+}
+
+impl AuthnBackend for Backend {
+    type User = User;
+    type Credentials = Credentials;
+    type Error = sqlx::Error;
+
+    async fn authenticate(&self, creds: Credentials) -> Result<Option<User>, sqlx::Error> {
+        sqlx::query_as::<_, UserRow>(
+            "SELECT id, email, name, role FROM app_user
+             WHERE lower(email) = lower(?) AND deactivated_at IS NULL",
+        )
+        .bind(creds.verified_email.trim())
+        .fetch_optional(&self.db)
+        .await
+        .map(|row| row.map(User::from))
+    }
+
+    async fn get_user(&self, id: &UserId<Self>) -> Result<Option<User>, sqlx::Error> {
+        let user = sqlx::query_as::<_, UserRow>(
+            "SELECT id, email, name, role FROM app_user WHERE id = ? AND deactivated_at IS NULL",
+        )
+        .bind(id)
+        .fetch_optional(&self.db)
+        .await?
+        .map(User::from);
+        if user.is_some() {
+            // Record activity, at most every 5 minutes per user.
+            sqlx::query(
+                "UPDATE app_user SET last_active_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                 WHERE id = ? AND (last_active_at IS NULL
+                   OR last_active_at < strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-5 minutes'))",
+            )
+            .bind(id)
+            .execute(&self.db)
+            .await?;
+        }
+        Ok(user)
+    }
+}
+
+pub type AuthSession = axum_login::AuthSession<Backend>;
+
+// ---------------------------------------------------------------------------
+// Google (OpenID Connect)
+// ---------------------------------------------------------------------------
+
+/// The openidconnect client type after discovery + setting a redirect URL.
+/// (The type parameters record, at compile time, which Google endpoints are
+/// known: authorization yes; token and user-info "maybe", from discovery.)
+type GoogleClient =
+    CoreClient<EndpointSet, EndpointNotSet, EndpointNotSet, EndpointNotSet, EndpointMaybeSet, EndpointMaybeSet>;
+
+pub struct Google {
+    client_id: String,
+    client_secret: String,
+    redirect_url: RedirectUrl,
+    http: openidconnect::reqwest::Client,
+    /// Google's configuration (endpoints, signing keys), fetched on first use
+    /// and cached, so a Google hiccup at boot doesn't stop the app starting.
+    client: OnceCell<GoogleClient>,
+}
+
+impl Google {
+    pub fn new(config: &GoogleConfig, public_url: &str) -> anyhow::Result<Self> {
+        let http = openidconnect::reqwest::ClientBuilder::new()
+            // Never follow redirects when talking to Google (avoids SSRF tricks).
+            .redirect(openidconnect::reqwest::redirect::Policy::none())
+            .build()
+            .context("building HTTP client")?;
+        Ok(Self {
+            client_id: config.client_id.clone(),
+            client_secret: config.client_secret.clone(),
+            redirect_url: RedirectUrl::new(format!("{public_url}/api/auth/google/callback"))?,
+            http,
+            client: OnceCell::new(),
+        })
+    }
+
+    async fn client(&self) -> anyhow::Result<&GoogleClient> {
+        self.client
+            .get_or_try_init(|| async {
+                let issuer = IssuerUrl::new("https://accounts.google.com".into())?;
+                let metadata = CoreProviderMetadata::discover_async(issuer, &self.http)
+                    .await
+                    .context("fetching Google's OpenID configuration")?;
+                Ok::<_, anyhow::Error>(
+                    CoreClient::from_provider_metadata(
+                        metadata,
+                        ClientId::new(self.client_id.clone()),
+                        Some(ClientSecret::new(self.client_secret.clone())),
+                    )
+                    .set_redirect_uri(self.redirect_url.clone()),
+                )
+            })
+            .await
+    }
+}
+
+/// Kept in the session between "start" and "callback".
+#[derive(Serialize, Deserialize)]
+struct PendingGoogleSignIn {
+    state: String,
+    nonce: String,
+    pkce_verifier: String,
+}
+const PENDING_GOOGLE: &str = "pending_google_sign_in";
+
+/// GET /api/auth/google/start — redirect to Google's account chooser.
+pub async fn google_start(State(state): State<AppState>, session: Session) -> Result<Response, AppError> {
+    let Some(google) = &state.google else {
+        return Ok(not_found());
+    };
+    let client = google.client().await?;
+    let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
+    let (url, csrf_state, nonce) = client
+        .authorize_url(CoreAuthenticationFlow::AuthorizationCode, CsrfToken::new_random, Nonce::new_random)
+        .add_scope(Scope::new("email".into()))
+        .add_scope(Scope::new("profile".into()))
+        .set_pkce_challenge(pkce_challenge)
+        // Always show the account chooser, so people with several Google
+        // accounts can pick the invited one.
+        .add_extra_param("prompt", "select_account")
+        .url();
+    session
+        .insert(
+            PENDING_GOOGLE,
+            PendingGoogleSignIn {
+                state: csrf_state.secret().clone(),
+                nonce: nonce.secret().clone(),
+                pkce_verifier: pkce_verifier.secret().clone(),
+            },
+        )
+        .await?;
+    Ok(Redirect::to(url.as_str()).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct GoogleCallback {
+    code: Option<String>,
+    state: Option<String>,
+}
+
+/// GET /api/auth/google/callback — Google sends the browser back here.
+pub async fn google_callback(
+    State(state): State<AppState>,
+    auth: AuthSession,
+    session: Session,
+    Query(query): Query<GoogleCallback>,
+) -> Result<Response, AppError> {
+    let Some(google) = &state.google else {
+        return Ok(not_found());
+    };
+    // One use only: remove the pending attempt whatever happens next.
+    let pending: Option<PendingGoogleSignIn> = session.remove(PENDING_GOOGLE).await?;
+    let (Some(pending), Some(code), Some(returned_state)) = (pending, query.code, query.state) else {
+        // Cancelled at Google, or an old/duplicate callback.
+        return Ok(Redirect::to("/?signin=cancelled").into_response());
+    };
+    if returned_state != pending.state {
+        tracing::warn!("Google sign-in: state mismatch");
+        return Ok(Redirect::to("/?signin=failed").into_response());
+    }
+
+    let client = google.client().await?;
+    let token = client
+        .exchange_code(AuthorizationCode::new(code))?
+        .set_pkce_verifier(PkceCodeVerifier::new(pending.pkce_verifier))
+        .request_async(&google.http)
+        .await
+        .context("exchanging the authorization code with Google")?;
+    let id_token = token.id_token().ok_or_else(|| anyhow!("Google returned no ID token"))?;
+    let claims = id_token
+        .claims(&client.id_token_verifier(), &Nonce::new(pending.nonce))
+        .context("verifying Google's ID token")?;
+
+    let Some(email) = claims.email().filter(|_| claims.email_verified() == Some(true)) else {
+        return Ok(Redirect::to("/?signin=unverified-email").into_response());
+    };
+    let name = claims.name().and_then(|n| n.get(None)).map(|n| n.to_string());
+    sign_in(&auth, &state.db, email.to_string(), name).await
+}
+
+/// GET /api/auth/dev-login?email=… — development and test builds only (the
+/// route isn't even registered unless DEV_LOGIN=1, which production refuses).
+#[derive(Deserialize)]
+pub struct DevLogin {
+    email: String,
+}
+
+pub async fn dev_login(
+    State(state): State<AppState>,
+    auth: AuthSession,
+    Query(query): Query<DevLogin>,
+) -> Result<Response, AppError> {
+    sign_in(&auth, &state.db, query.email, None).await
+}
+
+/// Shared by every sign-in method once an email address is verified.
+async fn sign_in(auth: &AuthSession, db: &SqlitePool, email: String, name: Option<String>) -> Result<Response, AppError> {
+    let Some(user) = auth.authenticate(Credentials { verified_email: email }).await? else {
+        tracing::info!("sign-in refused: email not invited (or deactivated)");
+        return Ok(Redirect::to("/not-invited").into_response());
+    };
+    auth.login(&user).await?;
+    sqlx::query(
+        "UPDATE app_user SET
+           first_signed_in_at = COALESCE(first_signed_in_at, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+           last_active_at     = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+           name               = COALESCE(name, ?)
+         WHERE id = ?",
+    )
+    .bind(name)
+    .bind(user.id)
+    .execute(db)
+    .await?;
+    tracing::info!(user_id = user.id, "signed in");
+    Ok(Redirect::to("/").into_response())
+}
+
+/// POST /api/auth/logout
+pub async fn logout(auth: AuthSession) -> Result<StatusCode, AppError> {
+    auth.logout().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// GET /api/me — who is signed in (401 if nobody).
+pub async fn me(auth: AuthSession) -> Response {
+    match auth.user().await {
+        Some(user) => Json(user).into_response(),
+        None => (StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Cross-site request forgery (CSRF) guard
+// ---------------------------------------------------------------------------
+
+/// Requests that change something (anything but GET/HEAD/OPTIONS) must come
+/// from our own pages. Browsers send an `Origin` header on such requests that
+/// a malicious site can't fake; we require it to be ours. (Session cookies are
+/// also SameSite=Lax, a second layer.)
+pub async fn require_same_origin(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    if matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
+        return next.run(req).await;
+    }
+    let headers = req.headers();
+    let allowed = match headers.get(header::ORIGIN) {
+        Some(origin) => state.allowed_origins.iter().any(|o| origin == o),
+        // Older browsers may omit Origin on same-origin requests but send this.
+        None => headers.get("sec-fetch-site").is_some_and(|v| v == "same-origin"),
+    };
+    if allowed {
+        next.run(req).await
+    } else {
+        (StatusCode::FORBIDDEN, Json(json!({ "error": "cross-site request refused" }))).into_response()
+    }
+}
+
+pub fn allowed_origins(public_url: &str, production: bool) -> Vec<HeaderValue> {
+    let mut origins = vec![public_url.to_owned()];
+    if !production {
+        // The Vite dev server (npm run dev) proxies API calls from :5173.
+        origins.push("http://localhost:5173".into());
+    }
+    origins.into_iter().filter_map(|o| HeaderValue::from_str(&o).ok()).collect()
+}
+
+// ---------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------
+
+/// Any unexpected failure: logged in full, reported to the browser as a bare
+/// 500 (no internals leaked).
+pub struct AppError(anyhow::Error);
+
+impl<E: Into<anyhow::Error>> From<E> for AppError {
+    fn from(err: E) -> Self {
+        Self(err.into())
+    }
+}
+
+impl IntoResponse for AppError {
+    fn into_response(self) -> Response {
+        tracing::error!(err = format!("{:#}", self.0), "request failed");
+        (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": "internal error" }))).into_response()
+    }
+}
+
+fn not_found() -> Response {
+    (StatusCode::NOT_FOUND, Json(json!({ "error": "not found" }))).into_response()
+}
