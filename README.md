@@ -104,6 +104,23 @@ otherwise. Frigate records **only on motion/objects**, and retention is
 limited by disk size rather than days: on the Pi, recordings get a dedicated
 100 GB partition and Frigate deletes the oldest when it runs low.
 
+## Relay (Pi → cloud)
+
+`relay/` is a small Rust service (a Compose service under the `relay`
+profile; the Pi's `.env` sets `COMPOSE_PROFILES=relay`). Every 15 s it reads
+Frigate's motion recordings, groups activity into **visits** (gaps under 2
+minutes merge), and uploads to the cloud app: a still at the start and every
+5 minutes, a one-minute arrival clip, and a departure clip for visits longer
+than a minute. Uploads go straight to the bucket via signed URLs; failures
+retry with backoff from an on-disk queue (`FUKUROU_RELAY_STATE_DIR`), so
+outages and restarts lose nothing. It needs `FUKUROU_CLOUD_URL` and
+`FUKUROU_DEVICE_TOKEN` in `.env`; `RELAY_MIN_MOTION` filters weak motion.
+Logs: `docker logs fukurou-relay`.
+
+Note: Frigate keeps only footage with motion, so a clip covers the moving
+moments within its minute, and the detector currently labels the owl
+(seen from above) as "cat".
+
 ## Configuration notes
 
 - **Secret handling:** the camera IP and password are injected from

@@ -380,14 +380,17 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 ## Queue
 
 **Next up**
-- Phase 2, remaining: the Pi relay (watch Frigate, group activity into
-  visits, upload arrival/departure clips and stills), then storage-budget
-  eviction and pinning.
+- Storage budget (oldest-first eviction beyond 10 GB) and pinning.
+- Tune motion so empty-box light changes don't make visits (`RELAY_MIN_MOTION`,
+  Frigate motion settings), watching real data.
 
 **In progress — Phase 2 (cloud side done 2026-11-29)**
 - Tables, device tokens (+ CLI), device API with server-chosen keys and
   in-bucket verification, visit list API and page. Production camera
   `owl-box` registered; the Pi's `.env` holds its device token.
+- Relay running on the Pi (2026-11-29): first real visit (the roosting
+  screech owl) uploaded a still and arrival clip. Motion mask over the
+  camera's burned-in clock.
 
 **Done**
 - Admin user management (/admin/users): list by last activity, invite (with
