@@ -28,6 +28,24 @@ For front-end work with hot reload, run `npm run dev` in `web/` as well and
 open http://localhost:5173 — it forwards `/api` and `/healthz` to the Rust
 server on :3000.
 
+## Database queries
+
+Queries use sqlx's macros (`sqlx::query!`, `query_as!`, `query_scalar!`), which
+check the SQL against the real schema **at compile time**: wrong column names,
+types or NULL-handling are build errors. Builds without a database (Docker,
+CI) use the saved metadata in `.sqlx/` (`SQLX_OFFLINE=true`).
+
+After adding or changing a query or migration:
+
+```sh
+cd cloud
+sqlx migrate run          # bring data/dev.db up to date (sqlx-cli: cargo install sqlx-cli --no-default-features --features sqlite,rustls)
+cargo sqlx prepare        # refresh .sqlx/ — commit it with the change
+```
+
+SQLite's query analysis sometimes can't prove a column is non-NULL (notably
+`id` in `RETURNING id` or some lookups); assert it with `AS "id!"`.
+
 ## Test
 
 ```sh

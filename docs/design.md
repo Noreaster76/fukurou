@@ -384,12 +384,14 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 - Database backups: Litestream to object storage (needs the bucket: Tigris
   vs. R2).
 
+**Done**
+- Compile-time-checked SQL (`sqlx::query!` + committed `.sqlx/` metadata),
+  2026-11-29.
+
 **Nice to have**
 - Light / dark / system theme switch (shadcn already ships a dark palette; a
   small in-house toggle rather than mode-watcher, whose inline script our CSP
   would block).
-- Compile-time-checked SQL (`sqlx::query!` + `cargo sqlx prepare`) instead of
-  runtime-checked queries.
 
 ## Open questions
 
