@@ -16,6 +16,10 @@
 			const page = await listVisits(before);
 			visits = before ? [...visits, ...page.visits] : page.visits;
 			nextBefore = page.next_before;
+			// Arriving from an alert link (…/#visit-42): scroll to that visit.
+			if (!before && location.hash.startsWith('#visit-')) {
+				requestAnimationFrame(() => document.querySelector(location.hash)?.scrollIntoView());
+			}
 		} catch {
 			failed = true;
 		} finally {
@@ -77,7 +81,7 @@
 		{#each visits as v (v.id)}
 			{@const stills = v.media.filter((m) => m.kind === 'still')}
 			{@const clips = v.media.filter((m) => m.kind !== 'still')}
-			<li class="bg-card rounded-xl border p-4" data-testid="visit">
+			<li class="bg-card scroll-mt-4 rounded-xl border p-4" data-testid="visit" id={`visit-${v.id}`}>
 				<div class="flex flex-wrap items-baseline justify-between gap-2">
 					<span class="font-medium">{when(v.started_at)}</span>
 					<span class="text-muted-foreground text-sm">{ago(v.started_at)}</span>

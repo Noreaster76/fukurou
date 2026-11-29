@@ -9,6 +9,7 @@
 	import AdminSecurityPanel from '#lib/components/app/AdminSecurityPanel.svelte';
 	import VisitList from '#lib/components/app/VisitList.svelte';
 	import AdminStoragePanel from '#lib/components/app/AdminStoragePanel.svelte';
+	import AlertsPanel from '#lib/components/app/AlertsPanel.svelte';
 
 	// 'loading' until we know whether anyone is signed in.
 	let me = $state<Me | null | 'loading'>('loading');
@@ -85,6 +86,7 @@
 			</Card.Footer>
 		</Card.Root>
 		<VisitList />
+		<AlertsPanel />
 		{#if me.role === 'admin'}
 			{#if gmailMessage}
 				<p class="text-center text-sm" data-testid="gmail-message">{gmailMessage}</p>

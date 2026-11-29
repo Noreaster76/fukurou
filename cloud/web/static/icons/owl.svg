@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- fukurō app icon: an original, simple owl (no third-party artwork). -->
+  <rect width="512" height="512" rx="96" fill="#f3ead8"/>
+  <!-- ear tufts -->
+  <path d="M150 150 L176 86 L214 150 Z" fill="#7a5233"/>
+  <path d="M362 150 L336 86 L298 150 Z" fill="#7a5233"/>
+  <!-- body -->
+  <ellipse cx="256" cy="290" rx="150" ry="170" fill="#9b6a43"/>
+  <!-- belly -->
+  <ellipse cx="256" cy="345" rx="92" ry="105" fill="#e8d3b0"/>
+  <path d="M206 330 q12 12 24 0 M246 330 q12 12 24 0 M286 330 q12 12 24 0 M226 370 q12 12 24 0 M266 370 q12 12 24 0" stroke="#b99468" stroke-width="7" fill="none" stroke-linecap="round"/>
+  <!-- facial disc and eyes -->
+  <circle cx="200" cy="215" r="62" fill="#f7ecd9"/>
+  <circle cx="312" cy="215" r="62" fill="#f7ecd9"/>
+  <circle cx="200" cy="215" r="38" fill="#f2a516"/>
+  <circle cx="312" cy="215" r="38" fill="#f2a516"/>
+  <circle cx="200" cy="215" r="22" fill="#1f1a17"/>
+  <circle cx="312" cy="215" r="22" fill="#1f1a17"/>
+  <circle cx="208" cy="206" r="7" fill="#fff"/>
+  <circle cx="320" cy="206" r="7" fill="#fff"/>
+  <!-- beak -->
+  <path d="M256 248 L238 272 L256 298 L274 272 Z" fill="#4a3324"/>
+  <!-- feet -->
+  <path d="M218 452 v18 M232 452 v18 M246 452 v18 M266 452 v18 M280 452 v18 M294 452 v18" stroke="#c9902e" stroke-width="9" stroke-linecap="round"/>
+</svg>

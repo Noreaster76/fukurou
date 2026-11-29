@@ -218,3 +218,43 @@ export async function setStorageBudget(budgetGb: number): Promise<StorageUsage |
 	const res = await postJson<StorageUsage & { error?: string }>('/api/admin/storage', { budget_gb: budgetGb });
 	return res.ok ? res.data : (res.data.error ?? `failed (${res.status})`);
 }
+
+// --- Alerts ---------------------------------------------------------------------
+
+export type AlertCamera = { camera_id: number; name: string; email: boolean; push: boolean };
+export type AlertSettings = { cameras: AlertCamera[]; push_public_key: string; push_subscriptions: number };
+
+export async function getAlerts(): Promise<AlertSettings> {
+	const res = await fetch('/api/alerts');
+	if (!res.ok) throw new Error(`GET /api/alerts failed: ${res.status}`);
+	return res.json();
+}
+
+export async function setAlerts(cameraId: number, email: boolean, push: boolean): Promise<void> {
+	const res = await postJson('/api/alerts', { camera_id: cameraId, email, push });
+	if (!res.ok) throw new Error(`saving alert settings failed (${res.status})`);
+}
+
+/** Subscribe this browser to push (asks for notification permission). */
+export async function subscribeThisDevice(publicKey: string): Promise<void> {
+	const permission = await Notification.requestPermission();
+	if (permission !== 'granted') throw new Error('Notifications are blocked for this site in this browser.');
+	const registration = await navigator.serviceWorker.ready;
+	const key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+	const subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+	const res = await postJson('/api/push/subscribe', subscription.toJSON());
+	if (!res.ok) throw new Error(`registering this device failed (${res.status})`);
+}
+
+export async function unsubscribeThisDevice(): Promise<void> {
+	const registration = await navigator.serviceWorker.ready;
+	const subscription = await registration.pushManager.getSubscription();
+	if (!subscription) return;
+	await postJson('/api/push/unsubscribe', { endpoint: subscription.endpoint });
+	await subscription.unsubscribe();
+}
+
+export async function sendTestPush(): Promise<void> {
+	const res = await postJson('/api/push/test', {});
+	if (!res.ok) throw new Error(`sending a test failed (${res.status})`);
+}

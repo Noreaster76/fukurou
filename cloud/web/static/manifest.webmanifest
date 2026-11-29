@@ -1,0 +1,14 @@
+{
+	"name": "fukurō",
+	"short_name": "fukurō",
+	"description": "Nest-box camera visits",
+	"start_url": "/",
+	"display": "standalone",
+	"background_color": "#f3ead8",
+	"theme_color": "#9b6a43",
+	"icons": [
+		{ "src": "/icons/owl-192.png", "sizes": "192x192", "type": "image/png" },
+		{ "src": "/icons/owl-512.png", "sizes": "512x512", "type": "image/png" },
+		{ "src": "/icons/owl.svg", "sizes": "any", "type": "image/svg+xml" }
+	]
+}
