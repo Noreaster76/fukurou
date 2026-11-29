@@ -392,6 +392,9 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   2026-11-29.
 
 **Nice to have**
+- Rename passkeys; show a "synced" badge for passkeys backed up to a password
+  manager (WebAuthn's backup-state flag), so it's clear why a phone can use a
+  passkey made on a laptop.
 - Light / dark / system theme switch (shadcn already ships a dark palette; a
   small in-house toggle rather than mode-watcher, whose inline script our CSP
   would block).
