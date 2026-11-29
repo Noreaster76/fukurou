@@ -380,8 +380,14 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
 ## Queue
 
 **Next up**
-- Phase 2: clips — the Pi relay, device API, uploads to the Tigris bucket,
-  and the visit list in the portal.
+- Phase 2, remaining: the Pi relay (watch Frigate, group activity into
+  visits, upload arrival/departure clips and stills), then storage-budget
+  eviction and pinning.
+
+**In progress — Phase 2 (cloud side done 2026-11-29)**
+- Tables, device tokens (+ CLI), device API with server-chosen keys and
+  in-bucket verification, visit list API and page. Production camera
+  `owl-box` registered; the Pi's `.env` holds its device token.
 
 **Done**
 - Admin user management (/admin/users): list by last activity, invite (with

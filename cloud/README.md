@@ -113,6 +113,20 @@ fly ssh console -C "/app/docker-entrypoint.sh /app/fukurou-cloud create-admin yo
 cargo run -- create-admin you@example.com
 ```
 
+Cameras and the Pi's upload credential (same `fly ssh console` form):
+
+```sh
+fukurou-cloud create-camera owl-box Owl box     # once per camera
+fukurou-cloud issue-device-token owl-box        # prints an fkd_… token ONCE → Pi's .env
+fukurou-cloud revoke-device-tokens owl-box      # e.g. if a Pi is lost
+```
+
+The Pi's relay uses the token for the device API (`src/device_api.rs`):
+create/update a visit, get a signed upload URL (the server picks the object
+key, under the camera's prefix), upload straight to the bucket, then register
+the file — which the server verifies in the bucket (and size-limits) before
+recording it. Signed-in people see visits via `GET /api/visits`.
+
 Lost an admin's passkey? `reset-passkeys you@example.com` (same way) removes
 all of their passkeys; the next admin action walks them through enrolling a
 new one.
