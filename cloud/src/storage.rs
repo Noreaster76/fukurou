@@ -80,9 +80,11 @@ impl Storage {
                 let url = s3.bucket.head_object(Some(&s3.credentials), key).sign(Duration::from_secs(60));
                 let res = s3.http.head(url).send().await.context("checking an object in the bucket")?;
                 match res.status().as_u16() {
-                    200 => Ok(res.content_length().or_else(|| {
-                        res.headers().get("content-length")?.to_str().ok()?.parse().ok()
-                    })),
+                    // Read the Content-Length *header*: reqwest's
+                    // `content_length()` describes the response body, which
+                    // for HEAD is always empty (it reported every object as
+                    // 0 bytes).
+                    200 => Ok(res.headers().get("content-length").and_then(|v| v.to_str().ok()?.parse().ok())),
                     404 => Ok(None),
                     status => bail!("bucket answered {status} to HEAD {key}"),
                 }
@@ -127,6 +129,29 @@ fn fake_url(op: &str, key: &str) -> Url {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The real S3 code path against a tiny local server that answers HEAD
+    /// like a bucket does (headers only). Regression test: the size must come
+    /// from the Content-Length header, not the (empty) HEAD body.
+    #[tokio::test]
+    async fn size_reads_content_length_from_a_head_response() {
+        use axum::{Router, http::StatusCode, routing::head};
+        let app = Router::new()
+            .route("/b/present.jpg", head(|| async { ([("content-length", "191234")], "") }))
+            .route("/b/missing.jpg", head(|| async { StatusCode::NOT_FOUND }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let bucket = Bucket::new(format!("http://{addr}").parse().unwrap(), UrlStyle::Path, "b", "auto").unwrap();
+        let storage = Storage::S3(Arc::new(S3 {
+            bucket,
+            credentials: Credentials::new("tid_test", "tsec_test"),
+            http: reqwest::Client::new(),
+        }));
+        assert_eq!(storage.size("present.jpg").await.unwrap(), Some(191_234));
+        assert_eq!(storage.size("missing.jpg").await.unwrap(), None);
+    }
 
     #[test]
     fn signed_urls_are_scoped_and_expire() {
