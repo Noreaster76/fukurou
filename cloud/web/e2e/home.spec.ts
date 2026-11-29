@@ -104,3 +104,9 @@ test('the favicon is the owl emoji', async ({ page, request }) => {
 	await page.goto('/');
 	await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg');
 });
+
+test('the Alerts card says notifications are not text messages', async ({ page }) => {
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	await expect(page.getByTestId('not-sms')).toContainText('not text messages (SMS)');
+	await expect(page.getByTestId('not-sms')).toContainText('never needs your phone number');
+});

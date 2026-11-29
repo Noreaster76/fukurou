@@ -66,7 +66,8 @@
 	<Card.Header>
 		<Card.Title>Alerts</Card.Title>
 		<Card.Description>
-			Hear about new visits by email or as a notification on this device — at most one alert a day per camera.
+			Hear about new visits by email, or as a notification from the fukurō web app on this phone or computer —
+			at most one alert a day per camera.
 		</Card.Description>
 	</Card.Header>
 	<Card.Content class="flex flex-col gap-4">
@@ -94,6 +95,10 @@
 					</label>
 				</div>
 			{/each}
+			<p class="text-muted-foreground text-xs" data-testid="not-sms">
+				“Notifications” are app notifications, like the ones other apps show — <strong>not text messages (SMS)</strong>.
+				fukurō never needs your phone number.
+			</p>
 			{#if iosNeedsHomeScreen}
 				<p class="text-muted-foreground text-sm">
 					On iPhone and iPad: tap Share → <strong>Add to Home Screen</strong>, open fukurō from there, then turn
