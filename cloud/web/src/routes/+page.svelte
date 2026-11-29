@@ -6,6 +6,7 @@
 	import { Separator } from '#lib/components/ui/separator/index.js';
 	import EmailCodeSignIn from '#lib/components/app/EmailCodeSignIn.svelte';
 	import AdminEmailPanel from '#lib/components/app/AdminEmailPanel.svelte';
+	import AdminSecurityPanel from '#lib/components/app/AdminSecurityPanel.svelte';
 
 	// 'loading' until we know whether anyone is signed in.
 	let me = $state<Me | null | 'loading'>('loading');
@@ -35,7 +36,13 @@
 		connected: 'Gmail connected. Send yourself a test email to check it.',
 		failed: 'Connecting Gmail didn’t complete. Please try again.'
 	};
-	const gmailMessage = $derived(gmailMessages[page.url.searchParams.get('gmail') ?? ''] ?? null);
+	const gmailMessage = $derived(
+		page.url.searchParams.get('step_up') === 'required'
+			? 'That needs a passkey check first — use “Admin security” below.'
+			: (gmailMessages[page.url.searchParams.get('gmail') ?? ''] ?? null)
+	);
+
+	let securityPanel = $state<{ refresh: () => Promise<void> }>();
 </script>
 
 <svelte:head>
@@ -72,7 +79,8 @@
 			{#if gmailMessage}
 				<p class="text-center text-sm" data-testid="gmail-message">{gmailMessage}</p>
 			{/if}
-			<AdminEmailPanel />
+			<AdminEmailPanel onSteppedUp={() => securityPanel?.refresh()} />
+			<AdminSecurityPanel bind:this={securityPanel} />
 		{/if}
 	{:else}
 		<Card.Root>

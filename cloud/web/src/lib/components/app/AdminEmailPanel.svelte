@@ -1,8 +1,18 @@
 <script lang="ts">
 	// Admin-only: where the app's email comes from, and a test button.
-	import { connectGmailUrl, disconnectGmail, getEmailStatus, sendTestEmail, type EmailStatus } from '#lib/api.js';
+	import {
+		connectGmailUrl,
+		disconnectGmail,
+		ensureStepUp,
+		getEmailStatus,
+		sendTestEmail,
+		type EmailStatus
+	} from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+
+	// Called after a passkey check, so the security panel can refresh.
+	let { onSteppedUp }: { onSteppedUp?: () => void } = $props();
 
 	let status = $state<EmailStatus | null>(null);
 	let note = $state<string | null>(null);
@@ -21,6 +31,15 @@
 			return;
 		}
 		busy = true;
+		try {
+			await ensureStepUp();
+			onSteppedUp?.();
+		} catch {
+			note = 'Disconnecting needs a passkey check.';
+			confirmingDisconnect = false;
+			busy = false;
+			return;
+		}
 		const error = await disconnectGmail();
 		confirmingDisconnect = false;
 		note = error
@@ -28,6 +47,18 @@
 			: 'Gmail disconnected. Sign-in codes, invitations and alerts can’t be emailed until you connect again.';
 		status = await getEmailStatus();
 		busy = false;
+	}
+
+	// Connecting Gmail is a trip to Google; unlock admin actions first.
+	async function connect() {
+		busy = true;
+		try {
+			await ensureStepUp();
+			window.location.href = connectGmailUrl;
+		} catch {
+			note = 'Connecting Gmail needs a passkey check.';
+			busy = false;
+		}
 	}
 
 	async function test() {
@@ -55,7 +86,7 @@
 	</Card.Header>
 	<Card.Footer class="flex flex-wrap gap-2">
 		{#if status?.backend === 'gmail'}
-			<Button href={connectGmailUrl} variant={status.sender ? 'outline' : 'default'}>
+			<Button onclick={connect} disabled={busy} variant={status.sender ? 'outline' : 'default'}>
 				{status.sender ? 'Reconnect Gmail' : 'Connect Gmail'}
 			</Button>
 		{/if}
