@@ -2,6 +2,7 @@
 	// Admin-only: my passkeys, and whether admin actions are unlocked.
 	import { deletePasskey, enrollPasskey, getPasskeys, verifyPasskey, type PasskeyStatus } from '#lib/api.js';
 	import { passkeysSupported } from '#lib/webauthn.js';
+	import { deviceName, possessive } from '#lib/device.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -10,7 +11,15 @@
 	let status = $state<PasskeyStatus | null>(null);
 	let note = $state<string | null>(null);
 	let busy = $state(false);
-	let newName = $state('This device');
+	// Who's signed in, for the default passkey name ("Gabe's Pixel 7").
+	let { owner }: { owner: string } = $props();
+	let newName = $state('');
+
+	$effect(() => {
+		deviceName().then((device) => {
+			if (!newName) newName = possessive(owner, device);
+		});
+	});
 
 	export async function refresh() {
 		status = await getPasskeys();
@@ -38,7 +47,10 @@
 			// our passkeys (we ask it to exclude those).
 			if (e instanceof DOMException && e.name === 'NotAllowedError') note = 'Cancelled.';
 			else if (e instanceof DOMException && e.name === 'InvalidStateError')
-				note = 'This device already has a passkey for fukurō.';
+				note =
+					'This device already has one of your fukurō passkeys — perhaps synced from another ' +
+					'device by Google Password Manager or iCloud Keychain. No need to add another: use ' +
+					'“Verify with passkey” here.';
 			else note = (e as Error).message;
 		} finally {
 			await refresh();

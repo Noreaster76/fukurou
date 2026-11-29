@@ -80,7 +80,7 @@
 				<p class="text-center text-sm" data-testid="gmail-message">{gmailMessage}</p>
 			{/if}
 			<AdminEmailPanel onSteppedUp={() => securityPanel?.refresh()} />
-			<AdminSecurityPanel bind:this={securityPanel} />
+			<AdminSecurityPanel bind:this={securityPanel} owner={me.name ?? me.email} />
 		{/if}
 	{:else}
 		<Card.Root>
