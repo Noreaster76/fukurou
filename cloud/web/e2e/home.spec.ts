@@ -95,15 +95,12 @@ test('the privacy page is public', async ({ page }) => {
 });
 
 test('the favicon is the owl emoji', async ({ page, request }) => {
+	// In the static HTML (not added by JavaScript), so it shows immediately.
+	const html = await (await request.get('/')).text();
+	expect(html).toContain('<link rel="icon" href="/favicon.svg" type="image/svg+xml"');
+	const res = await request.get('/favicon.svg');
+	expect(res.headers()['content-type']).toContain('image/svg+xml');
+	expect(await res.text()).toContain('🦉');
 	await page.goto('/');
-	const href = (await page.locator('link[rel="icon"]').getAttribute('href')) ?? '';
-	// Vite inlines small assets as data: URLs; larger ones are files.
-	let svg: string;
-	if (href.startsWith('data:')) {
-		const [meta, data] = href.slice(5).split(',', 2);
-		svg = meta.endsWith(';base64') ? Buffer.from(data, 'base64').toString('utf8') : decodeURIComponent(data);
-	} else {
-		svg = await (await request.get(href)).text();
-	}
-	expect(svg).toContain('🦉');
+	await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', '/favicon.svg');
 });
