@@ -58,6 +58,8 @@ pub struct AppState {
     pub public_url: Arc<str>,
     /// The media bucket, if configured.
     pub storage: Option<Storage>,
+    /// Web Push (phone/browser notifications).
+    pub push: crate::push::Push,
 }
 
 impl AppState {
@@ -88,6 +90,7 @@ impl AppState {
             webauthn: Arc::new(build_webauthn(config)?),
             public_url: config.public_url.as_str().into(),
             storage: config.storage.clone(),
+            push: crate::push::Push::new(config.vapid_private_key.as_deref(), &config.public_url)?,
         })
     }
 
@@ -252,6 +255,7 @@ mod tests {
             keys: Keys::random(),
             email_backend: EmailBackend::Log,
             storage: Some(Storage::fake()),
+            vapid_private_key: None,
         }
     }
 

@@ -11,8 +11,6 @@ use sqlx::SqlitePool;
 
 use crate::{email::Email, routes::AppState};
 
-pub const QUIET_HOURS: i64 = 24;
-
 /// What one person should be told about a new visit.
 #[derive(Debug, PartialEq)]
 pub struct Alert {
@@ -123,6 +121,9 @@ async fn send_for_visit(state: &AppState, camera_id: i64, visit_id: i64) -> anyh
             if let Err(err) = state.mailer.send(email).await {
                 tracing::error!(err = format!("{err:#}"), user_id = alert.user_id, "alert email failed");
             }
+        }
+        if alert.push {
+            crate::push::send_to_user(state, alert.user_id, &title, &body, &link).await;
         }
     }
     Ok(())

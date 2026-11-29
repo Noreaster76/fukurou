@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT endpoint, p256dh, auth FROM push_subscription WHERE user_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "endpoint",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "push_subscription",
+            "name": "endpoint"
+          }
+        }
+      },
+      {
+        "name": "p256dh",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "push_subscription",
+            "name": "p256dh"
+          }
+        }
+      },
+      {
+        "name": "auth",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "push_subscription",
+            "name": "auth"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "762a4e51cab00571526e99b4ce60fffb01f1f8746dacbff74e954b996d3b4336"
+}

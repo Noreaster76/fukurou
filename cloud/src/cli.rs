@@ -35,6 +35,11 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
             eprintln!("(shown once: put it in the Pi's .env as FUKUROU_DEVICE_TOKEN)");
             Ok(())
         }
+        // A Web Push (VAPID) private key, for `fly secrets set VAPID_PRIVATE_KEY=…`.
+        [cmd] if cmd == "generate-vapid-key" => {
+            println!("{}", crate::push::Push::generate_private_key());
+            Ok(())
+        }
         [cmd, slug] if cmd == "revoke-device-tokens" => {
             let n = crate::device::revoke_tokens(db, slug).await?;
             println!("revoked {n} token(s) for {slug}");
@@ -42,7 +47,8 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
         }
         _ => bail!(
             "usage: fukurou-cloud [create-admin <email> | reset-passkeys <email> | \
-             create-camera <slug> <name…> | issue-device-token <slug> | revoke-device-tokens <slug>]"
+             create-camera <slug> <name…> | issue-device-token <slug> | revoke-device-tokens <slug> | \
+             generate-vapid-key]"
         ),
     }
 }

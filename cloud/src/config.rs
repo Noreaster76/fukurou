@@ -34,6 +34,9 @@ pub struct Config {
     pub email_backend: EmailBackend,
     /// The media bucket (from BUCKET_NAME etc.); `None` disables uploads.
     pub storage: Option<Storage>,
+    /// VAPID private key for Web Push (base64url). Required in production;
+    /// random per run otherwise.
+    pub vapid_private_key: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -104,6 +107,11 @@ impl Config {
             keys,
             email_backend,
             storage: Storage::from_env()?,
+            vapid_private_key: match non_empty("VAPID_PRIVATE_KEY") {
+                Some(k) => Some(k),
+                None if production => bail!("VAPID_PRIVATE_KEY must be set in production (fukurou-cloud generate-vapid-key)"),
+                None => None,
+            },
         })
     }
 }
