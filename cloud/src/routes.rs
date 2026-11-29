@@ -803,12 +803,18 @@ mod tests {
 
     /// App, storage handle, and a device token for camera "owl-box".
     async fn device_app(db: SqlitePool) -> (Router, Storage, String) {
+        let (app, storage, token, _) = device_app_with_mailer(db).await;
+        (app, storage, token)
+    }
+
+    /// Same, plus the app's (log) mailer, to check sent email.
+    async fn device_app_with_mailer(db: SqlitePool) -> (Router, Storage, String, Mailer) {
         let config = test_config();
         let state = AppState::new(db.clone(), &config).unwrap();
-        let storage = state.storage.clone().unwrap();
+        let (storage, mailer) = (state.storage.clone().unwrap(), state.mailer.clone());
         crate::device::create_camera(&db, "owl-box", "Owl box").await.unwrap();
         let token = crate::device::issue_token(&db, "owl-box").await.unwrap();
-        (router(state, &config), storage, token)
+        (router(state, &config), storage, token, mailer)
     }
 
     /// POST JSON as a device: bearer token, no cookies, no Origin.
@@ -986,5 +992,57 @@ mod tests {
         let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM media").fetch_all(&db).await.unwrap();
         assert_eq!(left, [newer]);
         assert_eq!(storage.size("k0").await.unwrap(), None);
+    }
+
+
+    // --- Alerts ---------------------------------------------------------------
+
+    async fn turn_on_email_alerts(db: &SqlitePool, email: &str) {
+        sqlx::query("INSERT INTO alert_pref (user_id, camera_id, email_enabled_at)
+                     SELECT u.id, c.id, 'x' FROM app_user u, camera c WHERE u.email = ? AND c.slug = 'owl-box'")
+            .bind(email).execute(db).await.unwrap();
+    }
+
+    async fn start_visit(app: &Router, token: &str, key: &str) {
+        let (status, _) = device_post(app, "/api/device/visits", token,
+            json!({ "visit_key": key, "started_at": "2026-11-30T02:42:00Z" })).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    #[sqlx::test]
+    async fn a_new_visit_emails_people_who_opted_in_at_most_once_a_day(db: SqlitePool) {
+        let (app, _, token, mailer) = device_app_with_mailer(db.clone()).await;
+        invite(&db, "fan@example.com", "viewer").await;
+        invite(&db, "quiet@example.com", "viewer").await; // never opts in
+        turn_on_email_alerts(&db, "fan@example.com").await;
+
+        start_visit(&app, &token, "v1").await;
+        assert_eq!(mailer.sent_count(), 1, "only the person who opted in");
+        let mail = mailer.last_sent().unwrap();
+        assert_eq!(mail.to, "fan@example.com");
+        assert_eq!(mail.subject, "🦉 Activity at Owl box — Sun 9:42 PM");
+        assert!(mail.body.contains("http://localhost:3000/#visit-1"), "{}", mail.body);
+        // Two more visits within 24 hours are held back, not sent.
+        start_visit(&app, &token, "v2").await;
+        start_visit(&app, &token, "v3").await;
+        let held: i64 = sqlx::query_scalar("SELECT held_back FROM alert_pref").fetch_one(&db).await.unwrap();
+        assert_eq!(held, 2);
+        assert_eq!(mailer.sent_count(), 1, "held back, not sent");
+        // Updating an existing visit doesn't count as a new one.
+        device_post(&app, "/api/device/visits", &token, json!({ "visit_key": "v3", "started_at": "2026-11-30T02:42:00Z", "ended_at": "2026-11-30T03:00:00Z" })).await;
+        let held: i64 = sqlx::query_scalar("SELECT held_back FROM alert_pref").fetch_one(&db).await.unwrap();
+        assert_eq!(held, 2);
+        // A day later, the next visit alerts again (and resets the count).
+        sqlx::query("UPDATE alert_pref SET last_alert_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-25 hours')").execute(&db).await.unwrap();
+        start_visit(&app, &token, "v4").await;
+        assert_eq!(mailer.sent_count(), 2);
+        assert!(mailer.last_sent().unwrap().body.contains("…and 2 more visits since your last alert."));
+        let held: i64 = sqlx::query_scalar("SELECT held_back FROM alert_pref").fetch_one(&db).await.unwrap();
+        assert_eq!(held, 0);
+        // A deactivated person gets nothing.
+        sqlx::query("UPDATE app_user SET deactivated_at = 'x' WHERE email = 'fan@example.com'").execute(&db).await.unwrap();
+        sqlx::query("UPDATE alert_pref SET last_alert_at = NULL").execute(&db).await.unwrap();
+        start_visit(&app, &token, "v5").await;
+        assert_eq!(mailer.sent_count(), 2);
     }
 }

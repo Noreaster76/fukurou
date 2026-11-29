@@ -120,6 +120,15 @@ pub async fn upsert_visit(State(state): State<AppState>, headers: HeaderMap, Jso
     if label.as_ref().is_some_and(|l| l.len() > 40 || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
         return Ok(bad_request("label must be a short word like \"bird\""));
     }
+    // Only a brand-new visit triggers alerts (not updates to an existing one).
+    let is_new = sqlx::query_scalar!(
+        r#"SELECT 1 AS "one!" FROM visit WHERE camera_id = ? AND visit_key = ?"#,
+        device.camera_id,
+        req.visit_key
+    )
+    .fetch_optional(&state.db)
+    .await?
+    .is_none();
     let id = sqlx::query_scalar!(
         r#"INSERT INTO visit (camera_id, visit_key, started_at, ended_at, label) VALUES (?, ?, ?, ?, ?)
            ON CONFLICT (camera_id, visit_key) DO UPDATE SET
@@ -134,6 +143,9 @@ pub async fn upsert_visit(State(state): State<AppState>, headers: HeaderMap, Jso
     )
     .fetch_one(&state.db)
     .await?;
+    if is_new {
+        crate::alerts::visit_started(&state, device.camera_id, id).await;
+    }
     Ok(Json(json!({ "visit_id": id })).into_response())
 }
 

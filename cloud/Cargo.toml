@@ -12,6 +12,7 @@ base64 = "0.23.1"
 chacha20poly1305 = "0.11.0"
 getrandom = "0.4.3"
 hmac = "0.13.0"
+jiff = { version = "1.0.3", features = ["tzdb-bundle-always"] }
 openidconnect = { version = "4.1.0", default-features = false, features = ["reqwest", "rustls-tls", "timing-resistant-secret-traits"] }
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
 rusty-s3 = "0.12.0"

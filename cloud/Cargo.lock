@@ -1230,6 +1230,7 @@ dependencies = [
  "getrandom 0.4.3",
  "hmac 0.13.0",
  "http-body-util",
+ "jiff 1.0.3",
  "openidconnect",
  "reqwest",
  "rusty-s3",
@@ -1924,6 +1925,7 @@ checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
 dependencies = [
  "jiff-core 1.0.2",
  "jiff-static 1.0.3",
+ "jiff-tzdb 1.0.0",
  "jiff-tzdb-platform 1.0.0",
  "log",
  "portable-atomic",

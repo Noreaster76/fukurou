@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE alert_pref SET last_alert_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), held_back = 0\n                 WHERE user_id = ? AND camera_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4543cbf0ca26993eda73903c92dfdccb80faf746ae01131113dbc3c7e6831825"
+}

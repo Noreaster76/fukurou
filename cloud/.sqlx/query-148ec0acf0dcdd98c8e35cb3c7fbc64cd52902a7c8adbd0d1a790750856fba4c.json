@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.user_id AS \"user_id!\", u.email, p.email_enabled_at, p.push_enabled_at, p.held_back,\n                  (p.last_alert_at IS NULL\n                   OR p.last_alert_at <= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-24 hours')) AS \"due!: bool\"\n           FROM alert_pref p JOIN app_user u ON u.id = p.user_id\n           WHERE p.camera_id = ? AND u.deactivated_at IS NULL\n             AND (p.email_enabled_at IS NOT NULL OR p.push_enabled_at IS NOT NULL)",
+  "describe": {
+    "columns": [
+      {
+        "name": "user_id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "alert_pref",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "name": "email",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "email_enabled_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "alert_pref",
+            "name": "email_enabled_at"
+          }
+        }
+      },
+      {
+        "name": "push_enabled_at",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "alert_pref",
+            "name": "push_enabled_at"
+          }
+        }
+      },
+      {
+        "name": "held_back",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "alert_pref",
+            "name": "held_back"
+          }
+        }
+      },
+      {
+        "name": "due!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "148ec0acf0dcdd98c8e35cb3c7fbc64cd52902a7c8adbd0d1a790750856fba4c"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE alert_pref SET held_back = held_back + 1 WHERE user_id = ? AND camera_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "57f21b566bbe4b2f7fbe56d6506747c4b46a79491303599d995115929db8c6bd"
+}
