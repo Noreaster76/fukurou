@@ -169,3 +169,30 @@ export const setUserRole = (id: number, role: 'admin' | 'viewer') =>
 	adminChange(`/api/admin/users/${id}/role`, { role });
 export const deactivateUser = (id: number) => adminChange(`/api/admin/users/${id}/deactivate`, {});
 export const reactivateUser = (id: number) => adminChange(`/api/admin/users/${id}/reactivate`, {});
+
+// --- Visits --------------------------------------------------------------------
+
+export type VisitMedia = {
+	id: number;
+	kind: 'arrival_clip' | 'departure_clip' | 'still';
+	content_type: string;
+	bytes: number;
+	captured_at: string;
+	url: string | null;
+	pinned: boolean;
+};
+
+export type Visit = {
+	id: number;
+	camera: string;
+	started_at: string;
+	ended_at: string | null;
+	label: string | null;
+	media: VisitMedia[];
+};
+
+export async function listVisits(before?: string): Promise<{ visits: Visit[]; next_before: string | null }> {
+	const res = await fetch(before ? `/api/visits?before=${encodeURIComponent(before)}` : '/api/visits');
+	if (!res.ok) throw new Error(`GET /api/visits failed: ${res.status}`);
+	return res.json();
+}

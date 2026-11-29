@@ -7,6 +7,7 @@
 	import EmailCodeSignIn from '#lib/components/app/EmailCodeSignIn.svelte';
 	import AdminEmailPanel from '#lib/components/app/AdminEmailPanel.svelte';
 	import AdminSecurityPanel from '#lib/components/app/AdminSecurityPanel.svelte';
+	import VisitList from '#lib/components/app/VisitList.svelte';
 
 	// 'loading' until we know whether anyone is signed in.
 	let me = $state<Me | null | 'loading'>('loading');
@@ -49,7 +50,14 @@
 	<title>fukurō</title>
 </svelte:head>
 
-<main class="mx-auto flex min-h-svh max-w-md flex-col justify-center gap-6 p-4">
+<!-- Signed in: a wider column from the top (the visit list scrolls).
+     Otherwise: a narrow, vertically centered card. -->
+<main
+	class={[
+		'mx-auto flex min-h-svh flex-col gap-6 p-4',
+		me && me !== 'loading' ? 'max-w-2xl py-8' : 'max-w-md justify-center'
+	]}
+>
 	<h1 class="text-center text-3xl font-semibold tracking-tight">🦉 fukurō</h1>
 
 	{#if failed}
@@ -68,9 +76,6 @@
 					Signed in as {me.email}{me.role === 'admin' ? ' (admin)' : ''}
 				</Card.Description>
 			</Card.Header>
-			<Card.Content>
-				<p class="text-muted-foreground text-sm">Nest-box visits will appear here.</p>
-			</Card.Content>
 			<Card.Footer class="flex flex-wrap gap-2">
 				{#if me.role === 'admin'}
 					<Button href="/admin/users" variant="secondary">Manage users</Button>
@@ -78,6 +83,7 @@
 				<Button variant="outline" onclick={handleSignOut}>Sign out</Button>
 			</Card.Footer>
 		</Card.Root>
+		<VisitList />
 		{#if me.role === 'admin'}
 			{#if gmailMessage}
 				<p class="text-center text-sm" data-testid="gmail-message">{gmailMessage}</p>

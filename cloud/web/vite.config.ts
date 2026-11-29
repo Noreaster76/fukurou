@@ -29,8 +29,10 @@ export default defineConfig({
 					'script-src': ['self'],
 					// Svelte transitions set inline styles.
 					'style-src': ['self', 'unsafe-inline'],
-					'img-src': ['self', 'data:', 'blob:'],
-					'media-src': ['self', 'blob:'],
+					// Clips and stills come straight from the (private) Tigris bucket
+					// via short-lived signed URLs.
+					'img-src': ['self', 'data:', 'blob:', 'https://*.fly.storage.tigris.dev'],
+					'media-src': ['self', 'blob:', 'https://*.fly.storage.tigris.dev'],
 					'connect-src': ['self'],
 					'object-src': ['none'],
 					'base-uri': ['self']
