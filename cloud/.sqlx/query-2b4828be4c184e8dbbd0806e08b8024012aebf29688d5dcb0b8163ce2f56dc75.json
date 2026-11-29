@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO session (id, data, expires_at) VALUES (?, ?, ?)\n             ON CONFLICT (id) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2b4828be4c184e8dbbd0806e08b8024012aebf29688d5dcb0b8163ce2f56dc75"
+}

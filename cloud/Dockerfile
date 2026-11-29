@@ -17,6 +17,10 @@ WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY src src
 COPY migrations migrations
+# SQL queries are checked at compile time against the committed metadata in
+# .sqlx/ (refresh it with `cargo sqlx prepare` after changing a query).
+COPY .sqlx .sqlx
+ENV SQLX_OFFLINE=true
 RUN cargo build --release --locked
 
 # 3. Runtime: just the binary, the static files and CA certificates

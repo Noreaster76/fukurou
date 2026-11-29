@@ -3,6 +3,9 @@
 //! tower-sessions keeps a session's data in a "store" and puts only a random
 //! ID in the browser's cookie. Its ready-made SQL store targets an older sqlx,
 //! so this is our own: four small queries implementing its `SessionStore` trait.
+//!
+//! The `sqlx::query!` macros check each query against the real schema at
+//! compile time (offline, from the committed `.sqlx/` metadata).
 
 use async_trait::async_trait;
 use sqlx::SqlitePool;
@@ -30,10 +33,8 @@ impl SessionStore for SqliteSessionStore {
     /// rather than overwrite someone else's session.
     async fn create(&self, record: &mut Record) -> session_store::Result<()> {
         loop {
-            let result = sqlx::query("INSERT INTO session (id, data, expires_at) VALUES (?, ?, ?)")
-                .bind(record.id.to_string())
-                .bind(encode(record)?)
-                .bind(record.expiry_date.unix_timestamp())
+            let (id, data, expires) = (record.id.to_string(), encode(record)?, record.expiry_date.unix_timestamp());
+            let result = sqlx::query!("INSERT INTO session (id, data, expires_at) VALUES (?, ?, ?)", id, data, expires)
                 .execute(&self.db)
                 .await;
             match result {
@@ -45,13 +46,14 @@ impl SessionStore for SqliteSessionStore {
     }
 
     async fn save(&self, record: &Record) -> session_store::Result<()> {
-        sqlx::query(
+        let (id, data, expires) = (record.id.to_string(), encode(record)?, record.expiry_date.unix_timestamp());
+        sqlx::query!(
             "INSERT INTO session (id, data, expires_at) VALUES (?, ?, ?)
              ON CONFLICT (id) DO UPDATE SET data = excluded.data, expires_at = excluded.expires_at",
+            id,
+            data,
+            expires,
         )
-        .bind(record.id.to_string())
-        .bind(encode(record)?)
-        .bind(record.expiry_date.unix_timestamp())
         .execute(&self.db)
         .await
         .map_err(backend)?;
@@ -59,9 +61,9 @@ impl SessionStore for SqliteSessionStore {
     }
 
     async fn load(&self, id: &Id) -> session_store::Result<Option<Record>> {
+        let id = id.to_string();
         let data: Option<String> =
-            sqlx::query_scalar("SELECT data FROM session WHERE id = ? AND expires_at > unixepoch()")
-                .bind(id.to_string())
+            sqlx::query_scalar!("SELECT data FROM session WHERE id = ? AND expires_at > unixepoch()", id)
                 .fetch_optional(&self.db)
                 .await
                 .map_err(backend)?;
@@ -69,8 +71,8 @@ impl SessionStore for SqliteSessionStore {
     }
 
     async fn delete(&self, id: &Id) -> session_store::Result<()> {
-        sqlx::query("DELETE FROM session WHERE id = ?")
-            .bind(id.to_string())
+        let id = id.to_string();
+        sqlx::query!("DELETE FROM session WHERE id = ?", id)
             .execute(&self.db)
             .await
             .map_err(backend)?;
@@ -81,7 +83,7 @@ impl SessionStore for SqliteSessionStore {
 #[async_trait]
 impl ExpiredDeletion for SqliteSessionStore {
     async fn delete_expired(&self) -> session_store::Result<()> {
-        sqlx::query("DELETE FROM session WHERE expires_at <= unixepoch()")
+        sqlx::query!("DELETE FROM session WHERE expires_at <= unixepoch()")
             .execute(&self.db)
             .await
             .map_err(backend)?;
