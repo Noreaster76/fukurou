@@ -8,6 +8,7 @@
 	import AdminEmailPanel from '#lib/components/app/AdminEmailPanel.svelte';
 	import AdminSecurityPanel from '#lib/components/app/AdminSecurityPanel.svelte';
 	import VisitList from '#lib/components/app/VisitList.svelte';
+	import AdminStoragePanel from '#lib/components/app/AdminStoragePanel.svelte';
 
 	// 'loading' until we know whether anyone is signed in.
 	let me = $state<Me | null | 'loading'>('loading');
@@ -88,6 +89,7 @@
 			{#if gmailMessage}
 				<p class="text-center text-sm" data-testid="gmail-message">{gmailMessage}</p>
 			{/if}
+			<AdminStoragePanel />
 			<AdminEmailPanel onSteppedUp={() => securityPanel?.refresh()} />
 			<AdminSecurityPanel bind:this={securityPanel} owner={me.name ?? me.email} />
 		{/if}

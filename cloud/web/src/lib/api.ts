@@ -196,3 +196,25 @@ export async function listVisits(before?: string): Promise<{ visits: Visit[]; ne
 	if (!res.ok) throw new Error(`GET /api/visits failed: ${res.status}`);
 	return res.json();
 }
+
+// --- Pinning and storage ---------------------------------------------------------
+
+export async function setPinned(mediaId: number, pinned: boolean): Promise<void> {
+	const res = await postJson(`/api/media/${mediaId}/${pinned ? 'pin' : 'unpin'}`, {});
+	if (!res.ok) throw new Error(`${pinned ? 'pinning' : 'unpinning'} failed (${res.status})`);
+}
+
+export type StorageUsage = { used_bytes: number; pinned_bytes: number; budget_bytes: number };
+
+export async function getStorage(): Promise<StorageUsage> {
+	const res = await fetch('/api/admin/storage');
+	if (!res.ok) throw new Error(`GET /api/admin/storage failed: ${res.status}`);
+	return res.json();
+}
+
+/** Change the storage budget (passkey check first if needed). */
+export async function setStorageBudget(budgetGb: number): Promise<StorageUsage | string> {
+	await ensureStepUp();
+	const res = await postJson<StorageUsage & { error?: string }>('/api/admin/storage', { budget_gb: budgetGb });
+	return res.ok ? res.data : (res.data.error ?? `failed (${res.status})`);
+}

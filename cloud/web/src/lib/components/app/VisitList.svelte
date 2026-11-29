@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Nest-box visits, newest first: when, how long, what was seen, plus the
 	// arrival/departure clips and stills (straight from the bucket).
-	import { listVisits, type Visit } from '#lib/api.js';
+	import { listVisits, setPinned, type Visit, type VisitMedia } from '#lib/api.js';
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 
@@ -37,7 +37,31 @@
 	}
 
 	const clipLabel = { arrival_clip: 'Arrival', departure_clip: 'Departure', still: 'Still' } as const;
+
+	// Pinned media are kept forever; everything else ages out under the
+	// storage budget (oldest first).
+	async function togglePin(m: VisitMedia) {
+		const next = !m.pinned;
+		m.pinned = next; // optimistic
+		try {
+			await setPinned(m.id, next);
+		} catch {
+			m.pinned = !next;
+		}
+	}
 </script>
+
+{#snippet pin(m: VisitMedia)}
+	<button
+		type="button"
+		class={['rounded px-1.5 py-0.5 text-xs', m.pinned ? 'bg-primary text-primary-foreground' : 'hover:bg-muted']}
+		aria-pressed={m.pinned}
+		title={m.pinned ? 'Pinned: kept forever. Click to unpin.' : 'Pin to keep forever'}
+		onclick={() => togglePin(m)}
+	>
+		📌 {m.pinned ? 'Pinned' : 'Pin'}
+	</button>
+{/snippet}
 
 <section class="flex flex-col gap-3" aria-label="Visits">
 	<h2 class="text-lg font-semibold">Visits</h2>
@@ -77,7 +101,10 @@
 								>
 									<track kind="captions" />
 								</video>
-								<figcaption class="text-muted-foreground text-xs">{clipLabel[c.kind]}</figcaption>
+								<figcaption class="text-muted-foreground flex items-center justify-between text-xs">
+									{clipLabel[c.kind]}
+									{@render pin(c)}
+								</figcaption>
 							</figure>
 						{/each}
 					</div>
@@ -85,17 +112,22 @@
 				{#if stills.length}
 					<div class="mt-3 flex gap-2 overflow-x-auto">
 						{#each stills as s (s.id)}
-							<img
-								class="h-24 rounded-md"
-								src={s.url}
-								alt={`Nest box at ${new Date(s.captured_at).toLocaleTimeString()}`}
-								loading="lazy"
-							/>
+							<figure class="flex shrink-0 flex-col items-start gap-1">
+								<img
+									class="h-24 rounded-md"
+									src={s.url}
+									alt={`Nest box at ${new Date(s.captured_at).toLocaleTimeString()}`}
+									loading="lazy"
+								/>
+								{@render pin(s)}
+							</figure>
 						{/each}
 					</div>
 				{/if}
 				{#if v.media.length === 0}
-					<p class="text-muted-foreground mt-2 text-xs">No clips or stills yet.</p>
+					<p class="text-muted-foreground mt-2 text-xs">
+						No clips or stills{v.ended_at ? ' (older ones are removed to save space unless pinned)' : ' yet'}.
+					</p>
 				{/if}
 			</li>
 		{/each}
