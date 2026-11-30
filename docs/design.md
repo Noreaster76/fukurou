@@ -422,6 +422,13 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
    which days have visits (and how many), and within a day an hour-by-hour
    strip showing when visits happened; plus pagination. Needs a small
    "visit counts per day/hour" API. No typing raw dates.
+4. **Better departure clips.** The departure clip is the minute before the
+   visit's last motion, but motion can linger after the owl leaves (light,
+   settling nest material), so it often shows an empty box. Anchor it on the
+   last *significant* burst of motion near the end (largest motion counts /
+   object detections), checked against real visits.
+5. **Larger stills.** Clicking a thumbnail opens the still full size in a
+   modal (shadcn Dialog), closable with Esc or a tap outside.
 
 **Nice to have**
 - A "synced" badge for passkeys backed up to a password manager (WebAuthn's
