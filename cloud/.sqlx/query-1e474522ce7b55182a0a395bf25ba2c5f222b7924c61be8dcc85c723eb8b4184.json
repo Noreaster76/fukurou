@@ -1,0 +1,76 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT v.id AS \"id!\", v.started_at, v.ended_at, v.label,\n                          count(m.id) AS \"media!: i64\", count(m.pinned_at) AS \"pinned!: i64\"\n                   FROM visit v LEFT JOIN media m ON m.visit_id = v.id\n                   GROUP BY v.id ORDER BY v.started_at",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "started_at",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "ended_at",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "name": "label",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "label"
+          }
+        }
+      },
+      {
+        "name": "media!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "pinned!: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "1e474522ce7b55182a0a395bf25ba2c5f222b7924c61be8dcc85c723eb8b4184"
+}

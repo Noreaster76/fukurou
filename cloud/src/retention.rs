@@ -88,6 +88,38 @@ pub async fn enforce(db: &SqlitePool, storage: &Storage) -> anyhow::Result<u64> 
     Ok(deleted)
 }
 
+
+/// Delete visits and their media (bucket objects first, then rows). Visits
+/// with pinned media, or that don't exist, are skipped. Returns
+/// (deleted, skipped).
+pub async fn delete_visits(db: &SqlitePool, storage: &Storage, ids: &[i64]) -> anyhow::Result<(u64, u64)> {
+    let (mut deleted, mut skipped) = (0, 0);
+    for &id in ids {
+        let exists = sqlx::query_scalar!(r#"SELECT 1 AS "one!" FROM visit WHERE id = ?"#, id).fetch_optional(db).await?;
+        let pinned = sqlx::query_scalar!(r#"SELECT count(*) AS "n!: i64" FROM media WHERE visit_id = ? AND pinned_at IS NOT NULL"#, id)
+            .fetch_one(db)
+            .await?;
+        if exists.is_none() || pinned > 0 {
+            skipped += 1;
+            continue;
+        }
+        let keys = sqlx::query_scalar!("SELECT object_key FROM media WHERE visit_id = ?", id).fetch_all(db).await?;
+        for key in &keys {
+            storage.delete(key).await?;
+        }
+        let mut tx = db.begin().await?;
+        sqlx::query!("DELETE FROM media WHERE visit_id = ?", id).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM visit WHERE id = ?", id).execute(&mut *tx).await?;
+        let target = id.to_string();
+        sqlx::query!("INSERT INTO audit_log (action, target) VALUES ('cli.delete_visit', ?)", target)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        deleted += 1;
+    }
+    Ok((deleted, skipped))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,5 +192,28 @@ mod tests {
     #[sqlx::test]
     async fn default_budget_is_10_gb(db: SqlitePool) {
         assert_eq!(budget(&db).await.unwrap(), 10_000_000_000);
+    }
+
+    #[sqlx::test]
+    async fn deleting_visits_removes_their_files_but_never_pinned_ones(db: SqlitePool) {
+        let storage = Storage::fake();
+        media(&db, &storage, &[100, 100]).await; // visit 1: k0, k1
+        sqlx::query("INSERT INTO visit (camera_id, visit_key, started_at) VALUES (1, 'w', '2026-01-02T00:00:00.000Z')")
+            .execute(&db)
+            .await
+            .unwrap();
+        storage.fake_put("k2", 50);
+        sqlx::query("INSERT INTO media (visit_id, kind, object_key, content_type, bytes, captured_at, pinned_at)
+                     VALUES (2, 'still', 'k2', 'image/jpeg', 50, '2026-01-02T00:00:01.000Z', 'x')")
+            .execute(&db)
+            .await
+            .unwrap();
+        // Visit 2 has a pinned still: kept. 99 doesn't exist.
+        assert_eq!(delete_visits(&db, &storage, &[1, 2, 99]).await.unwrap(), (1, 2));
+        assert_eq!(remaining(&db).await, ["k2"]);
+        assert_eq!(storage.size("k0").await.unwrap(), None, "file gone from the bucket");
+        assert_eq!(storage.size("k2").await.unwrap(), Some(50));
+        let visits: Vec<i64> = sqlx::query_scalar("SELECT id FROM visit").fetch_all(&db).await.unwrap();
+        assert_eq!(visits, [2]);
     }
 }

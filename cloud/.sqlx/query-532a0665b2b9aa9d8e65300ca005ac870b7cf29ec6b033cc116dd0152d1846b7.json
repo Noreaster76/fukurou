@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO audit_log (action, target) VALUES ('cli.delete_visit', ?)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "532a0665b2b9aa9d8e65300ca005ac870b7cf29ec6b033cc116dd0152d1846b7"
+}

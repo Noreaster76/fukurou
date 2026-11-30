@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT object_key FROM media WHERE visit_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "object_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "object_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5d7f0cb2352edae747b29c4c312792715063c0d378ac3e5d50744e65e53034ea"
+}

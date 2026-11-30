@@ -45,10 +45,44 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
             println!("revoked {n} token(s) for {slug}");
             Ok(())
         }
+        // Every visit, tab-separated, for reviewing which to remove.
+        [cmd] if cmd == "list-visits" => {
+            let rows = sqlx::query!(
+                r#"SELECT v.id AS "id!", v.started_at, v.ended_at, v.label,
+                          count(m.id) AS "media!: i64", count(m.pinned_at) AS "pinned!: i64"
+                   FROM visit v LEFT JOIN media m ON m.visit_id = v.id
+                   GROUP BY v.id ORDER BY v.started_at"#
+            )
+            .fetch_all(db)
+            .await?;
+            println!("id\tstarted_at\tended_at\tlabel\tmedia\tpinned");
+            for r in rows {
+                println!(
+                    "{}\t{}\t{}\t{}\t{}\t{}",
+                    r.id,
+                    r.started_at,
+                    r.ended_at.unwrap_or_default(),
+                    r.label.unwrap_or_default(),
+                    r.media,
+                    r.pinned
+                );
+            }
+            Ok(())
+        }
+        // Remove visits (e.g. false alarms) and their files in the bucket.
+        // Visits with anything pinned are left alone.
+        [cmd, ids @ ..] if cmd == "delete-visits" && !ids.is_empty() => {
+            let ids = ids.iter().map(|s| s.parse::<i64>()).collect::<Result<Vec<_>, _>>()?;
+            let storage = crate::storage::Storage::from_env()?
+                .ok_or_else(|| anyhow::anyhow!("the media bucket isn't configured (BUCKET_NAME)"))?;
+            let (deleted, skipped) = crate::retention::delete_visits(db, &storage, &ids).await?;
+            println!("deleted {deleted} visit(s); kept {skipped} (pinned media or not found)");
+            Ok(())
+        }
         _ => bail!(
             "usage: fukurou-cloud [create-admin <email> | reset-passkeys <email> | \
              create-camera <slug> <name…> | issue-device-token <slug> | revoke-device-tokens <slug> | \
-             generate-vapid-key]"
+             generate-vapid-key | list-visits | delete-visits <id…>]"
         ),
     }
 }

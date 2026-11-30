@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM media WHERE visit_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "15bfb9d913f28d7152709475b00d3fb7fc7610eeace27d959a94d469d5fc3cd5"
+}
