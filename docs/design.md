@@ -392,6 +392,9 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   camera's burned-in clock.
 
 **Done**
+- Separate views (queue item 2): Visits, Profile (name, alerts, sign out),
+  and Admin (Users / Storage / Email / Security tabs) with a role-aware nav
+  bar; deployed 2026-11-29.
 - Alerts (phase 3): email + Web Push, per person per camera, off by default,
   one per rolling 24 h with a held-back count; installable web app with an
   original owl icon; deployed 2026-11-29.
@@ -414,7 +417,7 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
    at most one per 5 minutes). A sleeping owl then yields a few stills, not a
    near-identical one every 5 minutes. (Optionally later: compare images on
    the Pi and skip near-duplicates.)
-2. **Separate views with navigation.** Routes for **Visits** (everyone),
+2. ~~**Separate views with navigation.**~~ Done. Routes for **Visits** (everyone),
    **Profile** (everyone: name, alert settings, sign-out), and **Admin**
    (admins: users, storage, email, passkeys/security), with a nav bar showing
    only what each role may see — instead of stacking every panel on one page.
