@@ -1,11 +1,18 @@
 //! The visit list for signed-in people.
 //!
-//!   GET /api/visits[?before=<started_at>&limit=<n>]
+//!   GET /api/visits[?before=<started_at>&after=<time>&limit=<n>]
+//!   GET /api/visits/times?from=<time>&to=<time>
 //!
 //! Newest first, each visit with its clips and stills. Media come with
 //! short-lived signed URLs straight to the bucket (1 hour), so they work in
 //! <video>/<img> tags without passing through this server. `before` pages
-//! back through older visits (pass the last visit's `started_at`).
+//! back through older visits (pass the last visit's `started_at`); `after`
+//! bounds the list below (e.g. to one day).
+//!
+//! `times` lists just the start times of visits in a range, for the
+//! calendar: the browser groups them into days and hours in its own time
+//! zone. Times are RFC 3339 UTC with milliseconds (`toISOString()`), the
+//! form they're stored in, so they compare as strings.
 
 use std::collections::BTreeMap;
 
@@ -29,7 +36,31 @@ const MAX_LIMIT: i64 = 100;
 #[derive(Deserialize)]
 pub struct ListQuery {
     before: Option<String>,
+    after: Option<String>,
     limit: Option<i64>,
+}
+
+const MAX_TIMES: i64 = 10_000;
+
+#[derive(Deserialize)]
+pub struct TimesQuery {
+    from: String,
+    to: String,
+}
+
+pub async fn times(State(state): State<AppState>, auth: AuthSession, Query(q): Query<TimesQuery>) -> Result<Response, AppError> {
+    if auth.user().await.is_none() {
+        return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response());
+    }
+    let times = sqlx::query_scalar!(
+        "SELECT started_at FROM visit WHERE started_at >= ? AND started_at < ? ORDER BY started_at LIMIT ?",
+        q.from,
+        q.to,
+        MAX_TIMES,
+    )
+    .fetch_all(&state.db)
+    .await?;
+    Ok(Json(json!({ "times": times })).into_response())
 }
 
 #[derive(Serialize)]
@@ -60,13 +91,15 @@ pub async fn list(State(state): State<AppState>, auth: AuthSession, Query(q): Qu
     let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     // "Before the end of time" when not paging.
     let before = q.before.unwrap_or_else(|| "9999".into());
+    let after = q.after.unwrap_or_default();
 
     let rows = sqlx::query!(
         r#"SELECT v.id AS "id!", c.name AS camera, v.started_at, v.ended_at, v.label
            FROM visit v JOIN camera c ON c.id = v.camera_id
-           WHERE v.started_at < ?
+           WHERE v.started_at < ? AND v.started_at >= ?
            ORDER BY v.started_at DESC, v.id DESC LIMIT ?"#,
         before,
+        after,
         limit,
     )
     .fetch_all(&state.db)
@@ -76,10 +109,11 @@ pub async fn list(State(state): State<AppState>, auth: AuthSession, Query(q): Qu
         r#"SELECT m.id AS "id!", m.visit_id, m.kind, m.content_type, m.bytes, m.captured_at, m.object_key,
                   m.pinned_at IS NOT NULL AS "pinned!: bool"
            FROM media m
-           WHERE m.visit_id IN (SELECT v.id FROM visit v WHERE v.started_at < ?
+           WHERE m.visit_id IN (SELECT v.id FROM visit v WHERE v.started_at < ? AND v.started_at >= ?
                                 ORDER BY v.started_at DESC, v.id DESC LIMIT ?)
            ORDER BY m.captured_at, m.id"#,
         before,
+        after,
         limit,
     )
     .fetch_all(&state.db)

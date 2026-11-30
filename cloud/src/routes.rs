@@ -132,6 +132,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
     let mut api = Router::new()
         .route("/me", get(auth::me).post(auth::update_me))
         .route("/visits", get(visits::list))
+        .route("/visits/times", get(visits::times))
         .route("/alerts", get(alert_settings::get).post(alert_settings::set))
         .route("/push/subscribe", post(alert_settings::subscribe))
         .route("/push/unsubscribe", post(alert_settings::unsubscribe))
@@ -1104,5 +1105,28 @@ mod tests {
         let long = "x".repeat(81);
         assert_eq!(post_json(&app, "/api/me", json!({ "name": long }), Some(&me)).await.status, StatusCode::BAD_REQUEST);
         assert_eq!(post_json(&app, "/api/me", json!({ "name": "a\nb" }), Some(&me)).await.status, StatusCode::BAD_REQUEST);
+    }
+
+
+    #[sqlx::test]
+    async fn visits_can_be_bounded_to_a_day_and_their_times_listed(db: SqlitePool) {
+        let (app, _, token, _) = device_app_with_mailer(db.clone()).await;
+        for (key, at) in [("a", "2026-11-28T23:30:00Z"), ("b", "2026-11-29T12:00:00Z"), ("c", "2026-11-29T18:00:00Z"), ("d", "2026-11-30T01:00:00Z")] {
+            device_post(&app, "/api/device/visits", &token, json!({ "visit_key": key, "started_at": at })).await;
+        }
+        assert_eq!(get(&app, "/api/visits/times?from=2026-11-29T00:00:00.000Z&to=2026-11-30T00:00:00.000Z", None).await.status, StatusCode::UNAUTHORIZED);
+        let me = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let v: serde_json::Value = serde_json::from_str(
+            &get(&app, "/api/visits/times?from=2026-11-29T00:00:00.000Z&to=2026-11-30T00:00:00.000Z", Some(&me)).await.body,
+        )
+        .unwrap();
+        assert_eq!(v["times"], json!(["2026-11-29T12:00:00.000Z", "2026-11-29T18:00:00.000Z"]));
+        // One day's visits, newest first.
+        let v: serde_json::Value = serde_json::from_str(
+            &get(&app, "/api/visits?after=2026-11-29T00:00:00.000Z&before=2026-11-30T00:00:00.000Z", Some(&me)).await.body,
+        )
+        .unwrap();
+        let starts: Vec<_> = v["visits"].as_array().unwrap().iter().map(|v| v["started_at"].as_str().unwrap()).collect();
+        assert_eq!(starts, ["2026-11-29T18:00:00.000Z", "2026-11-29T12:00:00.000Z"]);
     }
 }

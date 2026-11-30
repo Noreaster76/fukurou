@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT m.id AS \"id!\", m.visit_id, m.kind, m.content_type, m.bytes, m.captured_at, m.object_key,\n                  m.pinned_at IS NOT NULL AS \"pinned!: bool\"\n           FROM media m\n           WHERE m.visit_id IN (SELECT v.id FROM visit v WHERE v.started_at < ?\n                                ORDER BY v.started_at DESC, v.id DESC LIMIT ?)\n           ORDER BY m.captured_at, m.id",
+  "query": "SELECT m.id AS \"id!\", m.visit_id, m.kind, m.content_type, m.bytes, m.captured_at, m.object_key,\n                  m.pinned_at IS NOT NULL AS \"pinned!: bool\"\n           FROM media m\n           WHERE m.visit_id IN (SELECT v.id FROM visit v WHERE v.started_at < ? AND v.started_at >= ?\n                                ORDER BY v.started_at DESC, v.id DESC LIMIT ?)\n           ORDER BY m.captured_at, m.id",
   "describe": {
     "columns": [
       {
@@ -88,7 +88,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false,
@@ -101,5 +101,5 @@
       false
     ]
   },
-  "hash": "07d27258fedec642bd46b675910a80b287312467c4088b6d06159c96e60d6f71"
+  "hash": "265b0fc177753db782300badbcdb1dca3b4240e299b705ff48fc095a486aa09c"
 }

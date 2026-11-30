@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT started_at FROM visit WHERE started_at >= ? AND started_at < ? ORDER BY started_at LIMIT ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "started_at",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f33f7ac51109e242ef901d48823d1d4c66a4cf9bde614279d43559e20fd2911c"
+}

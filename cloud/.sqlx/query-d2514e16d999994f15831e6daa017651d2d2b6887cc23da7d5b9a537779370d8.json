@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT v.id AS \"id!\", c.name AS camera, v.started_at, v.ended_at, v.label\n           FROM visit v JOIN camera c ON c.id = v.camera_id\n           WHERE v.started_at < ?\n           ORDER BY v.started_at DESC, v.id DESC LIMIT ?",
+  "query": "SELECT v.id AS \"id!\", c.name AS camera, v.started_at, v.ended_at, v.label\n           FROM visit v JOIN camera c ON c.id = v.camera_id\n           WHERE v.started_at < ? AND v.started_at >= ?\n           ORDER BY v.started_at DESC, v.id DESC LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -60,7 +60,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false,
@@ -70,5 +70,5 @@
       true
     ]
   },
-  "hash": "60780ddf0f26d067971b3af28aa7d09ecf2ad6261956aa30691096347da3da68"
+  "hash": "d2514e16d999994f15831e6daa017651d2d2b6887cc23da7d5b9a537779370d8"
 }
