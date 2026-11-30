@@ -114,7 +114,9 @@ minutes merge), and uploads to the cloud app: a still at the start and every
 than a minute. Uploads go straight to the bucket via signed URLs; failures
 retry with backoff from an on-disk queue (`FUKUROU_RELAY_STATE_DIR`), so
 outages and restarts lose nothing. It needs `FUKUROU_CLOUD_URL` and
-`FUKUROU_DEVICE_TOKEN` in `.env`; `RELAY_MIN_MOTION` filters weak motion.
+`FUKUROU_DEVICE_TOKEN` in `.env`; A visit starts only on significant motion (`RELAY_START_MOTION`, default 50, or
+a detection) and continues while motion stays at least `RELAY_MIN_MOTION`
+(default 10).
 Logs: `docker logs fukurou-relay`.
 
 Note: Frigate keeps only footage with motion, so a clip covers the moving

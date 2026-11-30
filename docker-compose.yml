@@ -45,7 +45,8 @@ services:
       FRIGATE_CAMERA: owl_box
       FUKUROU_CLOUD_URL: ${FUKUROU_CLOUD_URL:-}
       FUKUROU_DEVICE_TOKEN: ${FUKUROU_DEVICE_TOKEN:-}
-      RELAY_MIN_MOTION: ${RELAY_MIN_MOTION:-1}
+      RELAY_MIN_MOTION: ${RELAY_MIN_MOTION:-10}
+      RELAY_START_MOTION: ${RELAY_START_MOTION:-50}
     volumes:
       # Queue and visit state (survives restarts).
       - ${FUKUROU_RELAY_STATE_DIR:-./relay-state}:/data

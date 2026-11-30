@@ -70,6 +70,7 @@ struct Config {
     state_path: PathBuf,
     poll: Duration,
     min_motion: i64,
+    start_motion: i64,
 }
 
 fn env(key: &str) -> anyhow::Result<String> {
@@ -85,7 +86,11 @@ impl Config {
             token: env("FUKUROU_DEVICE_TOKEN")?,
             state_path: std::env::var("RELAY_STATE").unwrap_or_else(|_| "/data/relay-state.json".into()).into(),
             poll: Duration::from_secs(std::env::var("RELAY_POLL_SECS").ok().and_then(|s| s.parse().ok()).unwrap_or(15)),
-            min_motion: std::env::var("RELAY_MIN_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(1),
+            // Defaults from three days of this camera's data (docs/design.md):
+            // a resting owl or a departure scores 50–600; empty-box flicker
+            // (insects, infrared noise) under 10.
+            min_motion: std::env::var("RELAY_MIN_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(10),
+            start_motion: std::env::var("RELAY_START_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(50),
         })
     }
 }
@@ -94,15 +99,61 @@ fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()
 }
 
+/// `fukurou-relay replay <recordings.json> [min_motion] [start_motion]`:
+/// run the tracker over saved Frigate recordings (from
+/// `/api/<camera>/recordings?after=…&before=…`) and print the visits it would
+/// make — for tuning the motion thresholds against real footage.
+fn replay(args: &[String]) -> anyhow::Result<()> {
+    let segments: Vec<tracker::Segment> = serde_json::from_str(&std::fs::read_to_string(&args[0])?)?;
+    let arg = |i: usize, default: i64| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
+    let settings = Settings { camera: "replay".into(), min_motion: arg(1, 10), start_motion: arg(2, 50), gap: tracker::GAP_SECS };
+    let mut sorted = segments.clone();
+    sorted.sort_by(|a, b| a.end_time.total_cmp(&b.end_time));
+    let mut t = Tracker::default();
+    let mut actions = vec![];
+    // Feed it as polling would: what's finished by each 15 s tick.
+    let (first, last) = (sorted.first().map_or(0.0, |s| s.start_time), sorted.last().map_or(0.0, |s| s.end_time));
+    t.seen_until = first - 1.0;
+    let mut now = first;
+    let mut i = 0;
+    while now < last + tracker::GAP_SECS + 120.0 {
+        let j = sorted.partition_point(|s| s.end_time + tracker::SETTLE_SECS <= now);
+        actions.extend(t.observe(&settings, &sorted[i..j], now));
+        i = j;
+        now += 15.0;
+    }
+    let (mut visits, mut stills, mut clips) = (0, 0, 0);
+    for a in &actions {
+        match a {
+            Action::EndVisit { start, end, .. } => {
+                visits += 1;
+                println!("visit {:.0} → {:.0} ({:.1} min)", start, end, (end - start) / 60.0);
+            }
+            Action::Still { .. } => stills += 1,
+            Action::ArrivalClip { .. } | Action::DepartureClip { .. } => clips += 1,
+            Action::StartVisit { .. } => {}
+        }
+        if let Action::DepartureClip { from, to, .. } = a {
+            println!("  departure clip {from:.0} → {to:.0}");
+        }
+    }
+    println!("{visits} visits, {stills} stills, {clips} clips");
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("replay") {
+        return replay(&args[1..]);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();
     let config = Config::from_env()?;
     let frigate = Frigate::new(&config.frigate_url, &config.camera)?;
     let cloud = Cloud::new(&config.cloud_url, &config.token)?;
-    let settings = Settings { camera: config.camera.clone(), min_motion: config.min_motion, gap: tracker::GAP_SECS };
+    let settings = Settings { camera: config.camera.clone(), min_motion: config.min_motion, start_motion: config.start_motion, gap: tracker::GAP_SECS };
 
     let mut state = State::load(&config.state_path)?;
     if state.tracker.seen_until == 0.0 {
