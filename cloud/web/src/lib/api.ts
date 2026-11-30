@@ -258,3 +258,9 @@ export async function sendTestPush(): Promise<void> {
 	const res = await postJson('/api/push/test', {});
 	if (!res.ok) throw new Error(`sending a test failed (${res.status})`);
 }
+
+/** Change my display name (blank clears it); returns an error message or null. */
+export async function updateName(name: string): Promise<string | null> {
+	const res = await postJson<{ error?: string }>('/api/me', { name });
+	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
+}

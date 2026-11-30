@@ -29,14 +29,22 @@ async function addVirtualAuthenticator(page: Page): Promise<() => Promise<void>>
 /** Sign out and wait until it has really happened (navigating away too soon
  * can cancel the sign-out request). */
 async function signOut(page: Page) {
+	await page.goto('/profile');
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
+}
+
+/** Sign in (dev shortcut) and open the admin Security tab. */
+async function signInTo(page: Page, admin: string) {
+	await page.goto(`/api/auth/dev-login?email=${admin}`);
+	await expect(page).toHaveURL('/');
+	await page.goto('/admin/security');
 }
 
 test('an admin enrolls a passkey, then steps up with it in a new session', async ({ page }, testInfo) => {
 	const admin = `e2e-passkey-${testInfo.project.name}@example.com`;
 	const removeLaptop = await addVirtualAuthenticator(page);
-	await page.goto(`/api/auth/dev-login?email=${admin}`);
+	await signInTo(page, admin);
 
 	const status = page.getByTestId('step-up-status');
 	await expect(status).toHaveText('Admin actions need a passkey. Add one to continue.');
@@ -53,7 +61,7 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 
 	// A fresh session starts locked…
 	await signOut(page);
-	await page.goto(`/api/auth/dev-login?email=${admin}`);
+	await signInTo(page, admin);
 	await expect(status).toContainText('Admin actions are locked');
 
 	// …and the passkey unlocks it.
@@ -66,7 +74,7 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 	// automatically. This device already holds that passkey, so enrolling it
 	// again is refused, with a plain-language message.
 	await signOut(page);
-	await page.goto(`/api/auth/dev-login?email=${admin}`);
+	await signInTo(page, admin);
 	await expect(status).toContainText('Admin actions are locked');
 	await page.getByLabel('Add a passkey').fill('Duplicate');
 	await page.getByRole('button', { name: 'Add', exact: true }).click();
@@ -92,7 +100,10 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 
 test('signed-out visitors see no admin panels', async ({ page }) => {
 	// (A viewer-role check comes with the invite pages, which can create one.)
-	await page.goto('/');
-	await expect(page.getByTestId('step-up-status')).toHaveCount(0);
-	await expect(page.getByTestId('email-status')).toHaveCount(0);
+	for (const path of ['/admin/security', '/admin/email', '/admin/storage', '/admin/users']) {
+		await page.goto(path);
+		await expect(page.getByText('Admins only')).toBeVisible();
+		await expect(page.getByTestId('step-up-status')).toHaveCount(0);
+		await expect(page.getByTestId('email-status')).toHaveCount(0);
+	}
 });

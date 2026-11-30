@@ -7,10 +7,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function signInAs(page: Page, email: string, stepUp = false) {
 	await page.goto(`/api/auth/dev-login?email=${email}${stepUp ? '&step_up=1' : ''}`);
+	await expect(page).toHaveURL('/');
+	await page.goto('/profile');
 	await expect(page.getByTestId('signed-in-as')).toContainText(email);
 }
 
 async function signOut(page: Page) {
+	await page.goto('/profile');
 	await page.getByRole('button', { name: 'Sign out' }).click();
 	await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
 }
@@ -25,7 +28,7 @@ test('an admin invites a viewer, who signs in without admin powers; then access 
 	const viewer = `viewer-${testInfo.project.name}@example.com`;
 
 	await signInAs(page, admin, true);
-	await page.getByRole('link', { name: 'Manage users' }).click();
+	await page.getByRole('link', { name: 'Admin', exact: true }).click();
 	await expect(page).toHaveURL('/admin/users');
 	await expect(row(page, admin)).toContainText('(you)');
 
@@ -38,17 +41,17 @@ test('an admin invites a viewer, who signs in without admin powers; then access 
 	expect(mail.subject).toContain('invited you to fukurō');
 
 	// The viewer can sign in but has no admin features.
-	await page.goto('/');
 	await signOut(page);
 	await signInAs(page, viewer);
 	await expect(page.getByTestId('signed-in-as')).not.toContainText('(admin)');
-	await expect(page.getByRole('link', { name: 'Manage users' })).toHaveCount(0);
+	// The nav offers Visits and Profile, but no Admin.
+	await expect(page.getByRole('link', { name: 'Visits' })).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
 	await expect(page.getByTestId('step-up-status')).toHaveCount(0);
 	await page.goto('/admin/users');
 	await expect(page.getByText('Admins only')).toBeVisible();
 
 	// Back as the admin: the viewer now shows as active; deactivate (two clicks).
-	await page.goto('/');
 	await signOut(page);
 	await signInAs(page, admin, true);
 	await page.goto('/admin/users');

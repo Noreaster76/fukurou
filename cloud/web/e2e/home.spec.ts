@@ -16,6 +16,8 @@ test('signed out: shows the invitation-only sign-in card', async ({ page }) => {
 test('an invited user can sign in and out', async ({ page }) => {
 	await page.goto(`/api/auth/dev-login?email=${ADMIN}`);
 	await expect(page).toHaveURL('/');
+	await page.getByRole('link', { name: 'Profile' }).click();
+	await expect(page).toHaveURL('/profile');
 	await expect(page.getByTestId('signed-in-as')).toHaveText(`Signed in as ${ADMIN} (admin)`);
 
 	await page.getByRole('button', { name: 'Sign out' }).click();
@@ -74,11 +76,15 @@ test('an invited user can sign in with an emailed code', async ({ page, request 
 
 	await page.getByLabel('Code').fill(code);
 	await page.getByRole('button', { name: 'Sign in' }).click();
+	await page.getByRole('link', { name: 'Profile' }).click();
 	await expect(page.getByTestId('signed-in-as')).toHaveText(`Signed in as ${user} (admin)`);
 });
 
 test('admins see the email-sending panel and can send a test email', async ({ page, request }) => {
 	await page.goto(`/api/auth/dev-login?email=${ADMIN}`);
+	await page.getByRole('link', { name: 'Admin' }).click();
+	await page.getByRole('link', { name: 'Email' }).click();
+	await expect(page).toHaveURL('/admin/email');
 	await expect(page.getByTestId('email-status')).toContainText('Development mode');
 	await page.getByRole('button', { name: 'Send test email' }).click();
 	await expect(page.getByTestId('email-note')).toHaveText('Test email sent — check your inbox.');
@@ -107,6 +113,25 @@ test('the favicon is the owl emoji', async ({ page, request }) => {
 
 test('the Alerts card says notifications are not text messages', async ({ page }) => {
 	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	await page.goto('/profile');
 	await expect(page.getByTestId('not-sms')).toContainText('not text messages (SMS)');
 	await expect(page.getByTestId('not-sms')).toContainText('never needs your phone number');
+});
+
+test('people can change their display name on the Profile page', async ({ page }, testInfo) => {
+	const user = `e2e-code-${testInfo.project.name}@example.com`;
+	await page.goto(`/api/auth/dev-login?email=${user}`);
+	await page.goto('/profile');
+	await page.getByLabel('Display name').fill('Owl Watcher');
+	await page.getByRole('button', { name: 'Save' }).click();
+	await expect(page.getByTestId('profile-note')).toHaveText('Saved.');
+	await page.reload();
+	await expect(page.getByLabel('Display name')).toHaveValue('Owl Watcher');
+});
+
+test('/admin opens the Users tab', async ({ page }) => {
+	await page.goto(`/api/auth/dev-login?email=${ADMIN}`);
+	await page.goto('/admin');
+	await expect(page).toHaveURL('/admin/users');
+	await expect(page.getByRole('navigation', { name: 'Admin' })).toBeVisible();
 });

@@ -267,7 +267,7 @@ pub async fn google_start(State(state): State<AppState>, session: Session) -> Re
 pub async fn gmail_connect(State(state): State<AppState>, auth: AuthSession, session: Session) -> Result<Response, AppError> {
     let admin = match crate::passkeys::stepped_up_admin(&auth, &session, &state.db).await {
         Ok(admin) => admin,
-        Err(Ok(_)) => return Ok(Redirect::to("/?step_up=required").into_response()),
+        Err(Ok(_)) => return Ok(Redirect::to("/admin/security?step_up=required").into_response()),
         Err(Err(denied)) => return Ok(denied),
     };
     let Some(google) = &state.google else {
@@ -328,15 +328,15 @@ pub async fn google_callback(
             // Still the same admin who started this?
             match auth.user().await {
                 Some(user) if user.id == admin_user_id && user.role == "admin" => {}
-                _ => return Ok(Redirect::to("/?gmail=failed").into_response()),
+                _ => return Ok(Redirect::to("/admin/email?gmail=failed").into_response()),
             }
             let (Some(refresh_token), Some(gmail)) = (token.refresh_token(), state.gmail()) else {
-                return Ok(Redirect::to("/?gmail=failed").into_response());
+                return Ok(Redirect::to("/admin/email?gmail=failed").into_response());
             };
             gmail.connect(email.as_str(), refresh_token.secret(), admin_user_id).await?;
             audit(&state.db, Some(admin_user_id), "email.connect_gmail", Some(email.as_str())).await?;
             tracing::info!(user_id = admin_user_id, "Gmail connected for sending");
-            Ok(Redirect::to("/?gmail=connected").into_response())
+            Ok(Redirect::to("/admin/email?gmail=connected").into_response())
         }
     }
 }

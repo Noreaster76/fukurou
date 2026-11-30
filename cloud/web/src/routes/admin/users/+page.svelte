@@ -3,21 +3,21 @@
 	// passkey check first (if this session isn't unlocked yet).
 	import {
 		deactivateUser,
-		getMe,
 		inviteUser,
 		listUsers,
 		reactivateUser,
 		setUserRole,
-		type AdminUser,
-		type Me
+		type AdminUser
 	} from '#lib/api.js';
+	import { page } from '$app/state';
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 
-	let me = $state<Me | null | 'loading'>('loading');
+	// The admin layout only shows this page to admins.
+	const me = $derived(page.data.me);
 	let users = $state<AdminUser[]>([]);
 	let note = $state<{ text: string; error: boolean } | null>(null);
 	let busy = $state(false);
@@ -35,10 +35,7 @@
 	}
 
 	$effect(() => {
-		getMe().then(async (m) => {
-			me = m;
-			if (m?.role === 'admin') await load();
-		});
+		load();
 	});
 
 	async function act(action: () => Promise<string | null>, success: string) {
@@ -91,25 +88,10 @@
 </script>
 
 <svelte:head>
-	<title>Users · fukurō</title>
+	<title>Users · Admin · fukurō</title>
 </svelte:head>
 
-<main class="mx-auto flex min-h-svh max-w-2xl flex-col gap-6 p-4 py-8">
-	<div class="flex items-center justify-between">
-		<h1 class="text-2xl font-semibold tracking-tight">🦉 Users</h1>
-		<a class="text-sm underline" href="/">← Home</a>
-	</div>
-
-	{#if me === 'loading'}
-		<p class="text-muted-foreground">Loading…</p>
-	{:else if me?.role !== 'admin'}
-		<Card.Root>
-			<Card.Header>
-				<Card.Title>Admins only</Card.Title>
-				<Card.Description>This page is for fukurō’s admins.</Card.Description>
-			</Card.Header>
-		</Card.Root>
-	{:else}
+{#if me}
 		<Card.Root>
 			<Card.Header>
 				<Card.Title>Invite someone</Card.Title>
@@ -207,5 +189,4 @@
 				</li>
 			{/each}
 		</ul>
-	{/if}
-</main>
+{/if}

@@ -46,6 +46,8 @@ test('admins see storage use and can change the budget', async ({ page }, testIn
 	// sets its own value and checks only that (no assumption about the start).
 	const budget = testInfo.project.name === 'phone' ? '30' : '25';
 	await page.goto(`/api/auth/dev-login?email=e2e-users-${testInfo.project.name}@example.com&step_up=1`);
+	await expect(page).toHaveURL('/');
+	await page.goto('/admin/storage');
 	await expect(page.getByTestId('storage-usage')).toContainText('GB used');
 	await page.getByLabel('Budget (GB)').fill(budget);
 	await page.getByRole('button', { name: 'Save' }).click();
