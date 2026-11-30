@@ -61,3 +61,34 @@ test('signed-out visitors see no visits', async ({ page }) => {
 	await expect(page.getByRole('link', { name: 'Sign in with Google' })).toBeVisible();
 	await expect(page.getByTestId('visit')).toHaveCount(0);
 });
+
+test('clicking a still opens it full size; arrows step through, Esc closes', async ({ page }, testInfo) => {
+	const slug = `e2e-view-${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', 'View box ${testInfo.project.name}')`);
+	sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at)
+	     SELECT id, 'v-${slug}', '2097-06-01T12:00:00.000Z' FROM camera WHERE slug = '${slug}'`);
+	for (const n of [1, 2]) {
+		sql(`INSERT OR IGNORE INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)
+		     SELECT v.id, 'still', 'e2e/${slug}-${n}.jpg', 'image/jpeg', 1000, '2097-06-01T12:0${n}:00.000Z'
+		     FROM visit v WHERE v.visit_key = 'v-${slug}'`);
+	}
+
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	const visit = page.getByTestId('visit').filter({ hasText: `View box ${testInfo.project.name}` });
+	const viewer = page.getByTestId('still-viewer');
+	await expect(viewer).not.toBeVisible();
+	await visit.getByRole('button', { name: /full size/ }).first().click();
+	await expect(viewer).toBeVisible();
+	await expect(page.getByTestId('still-viewer-caption')).toContainText('1 of 2');
+	await page.keyboard.press('ArrowRight');
+	await expect(page.getByTestId('still-viewer-caption')).toContainText('2 of 2');
+	await viewer.getByRole('button', { name: 'Next →' }).click();
+	await expect(page.getByTestId('still-viewer-caption')).toContainText('1 of 2');
+	await page.keyboard.press('Escape');
+	await expect(viewer).not.toBeVisible();
+	// And the Close button works too.
+	await visit.getByRole('button', { name: /full size/ }).nth(1).click();
+	await expect(page.getByTestId('still-viewer-caption')).toContainText('2 of 2');
+	await viewer.getByRole('button', { name: 'Close' }).click();
+	await expect(viewer).not.toBeVisible();
+});

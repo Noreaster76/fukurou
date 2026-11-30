@@ -4,6 +4,10 @@
 	import { listVisits, setPinned, type Visit, type VisitMedia } from '#lib/api.js';
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import StillViewer from './StillViewer.svelte';
+
+	// The still open full size: which visit's stills, and which one.
+	let viewing = $state<{ stills: VisitMedia[]; index: number | null }>({ stills: [], index: null });
 
 	let visits = $state<Visit[]>([]);
 	let nextBefore = $state<string | null>(null);
@@ -115,14 +119,22 @@
 				{/if}
 				{#if stills.length}
 					<div class="mt-3 flex gap-2 overflow-x-auto">
-						{#each stills as s (s.id)}
+						{#each stills as s, i (s.id)}
 							<figure class="flex shrink-0 flex-col items-start gap-1">
-								<img
-									class="h-24 rounded-md"
-									src={s.url}
-									alt={`Nest box at ${new Date(s.captured_at).toLocaleTimeString()}`}
-									loading="lazy"
-								/>
+								<button
+									type="button"
+									class="cursor-zoom-in rounded-md"
+									title="View full size"
+									aria-label={`View the ${new Date(s.captured_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} still full size`}
+									onclick={() => (viewing = { stills, index: i })}
+								>
+									<img
+										class="h-24 rounded-md"
+										src={s.url}
+										alt={`Nest box at ${new Date(s.captured_at).toLocaleTimeString()}`}
+										loading="lazy"
+									/>
+								</button>
 								{@render pin(s)}
 							</figure>
 						{/each}
@@ -136,6 +148,8 @@
 			</li>
 		{/each}
 	</ul>
+
+	<StillViewer stills={viewing.stills} bind:index={viewing.index} />
 
 	{#if nextBefore}
 		<Button variant="outline" disabled={loading} onclick={() => load(nextBefore!)}>Show older visits</Button>
