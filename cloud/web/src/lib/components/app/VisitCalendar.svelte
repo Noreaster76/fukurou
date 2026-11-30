@@ -119,7 +119,7 @@
 				<button
 					type="button"
 					class={[
-						'flex aspect-square flex-col items-center justify-center rounded-md leading-tight',
+						'flex h-12 flex-col items-center justify-center rounded-md leading-tight',
 						selected
 							? 'bg-primary text-primary-foreground'
 							: count
