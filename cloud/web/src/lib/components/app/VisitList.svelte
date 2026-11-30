@@ -5,6 +5,12 @@
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import StillViewer from './StillViewer.svelte';
+	import VisitCalendar, { type Range } from './VisitCalendar.svelte';
+
+	// Browsing by date: the chosen day or hour (null: the latest visits).
+	let range = $state<Range | null>(null);
+	let browsing = $state(false);
+	let calendar = $state<{ clear: () => void }>();
 
 	// The still open full size: which visit's stills, and which one.
 	let viewing = $state<{ stills: VisitMedia[]; index: number | null }>({ stills: [], index: null });
@@ -17,11 +23,11 @@
 	async function load(before?: string) {
 		loading = true;
 		try {
-			const page = await listVisits(before);
+			const page = await listVisits({ before: before ?? range?.before, after: range?.after });
 			visits = before ? [...visits, ...page.visits] : page.visits;
 			nextBefore = page.next_before;
 			// Arriving from an alert link (…/#visit-42): scroll to that visit.
-			if (!before && location.hash.startsWith('#visit-')) {
+			if (!before && !range && location.hash.startsWith('#visit-')) {
 				requestAnimationFrame(() => document.querySelector(location.hash)?.scrollIntoView());
 			}
 		} catch {
@@ -31,7 +37,9 @@
 		}
 	}
 
+	// (Re)load from the top whenever the chosen day/hour changes.
 	$effect(() => {
+		void range;
 		load();
 	});
 
@@ -72,12 +80,29 @@
 {/snippet}
 
 <section class="flex flex-col gap-3" aria-label="Visits">
-	<h2 class="text-lg font-semibold">Visits</h2>
+	<div class="flex items-center justify-between gap-2">
+		<h2 class="text-lg font-semibold">Visits</h2>
+		<Button variant="outline" size="sm" aria-expanded={browsing} onclick={() => (browsing = !browsing)}>
+			📅 {browsing ? 'Hide calendar' : 'Browse by date'}
+		</Button>
+	</div>
+	<!-- Hidden rather than removed, so it remembers the chosen day. -->
+	<div class="bg-card rounded-xl border p-4" hidden={!browsing}>
+		<VisitCalendar bind:this={calendar} bind:range />
+	</div>
+	{#if range}
+		<div class="flex items-center gap-2 text-sm" data-testid="visit-filter">
+			<span>Showing <strong>{range.label}</strong></span>
+			<button type="button" class="underline" onclick={() => (calendar ? calendar.clear() : (range = null))}>
+				Show latest
+			</button>
+		</div>
+	{/if}
 	{#if failed}
 		<p class="text-destructive text-sm">Couldn’t load visits. Please reload.</p>
 	{:else if !loading && visits.length === 0}
 		<p class="text-muted-foreground text-sm" data-testid="no-visits">
-			No visits yet. When something moves in the box, it’ll show up here.
+			{range ? 'No visits then.' : 'No visits yet. When something moves in the box, it’ll show up here.'}
 		</p>
 	{/if}
 

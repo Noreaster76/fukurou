@@ -191,10 +191,25 @@ export type Visit = {
 	media: VisitMedia[];
 };
 
-export async function listVisits(before?: string): Promise<{ visits: Visit[]; next_before: string | null }> {
-	const res = await fetch(before ? `/api/visits?before=${encodeURIComponent(before)}` : '/api/visits');
+/** Visits newest first; `before`/`after` bound them (ISO times). */
+export async function listVisits(
+	range: { before?: string; after?: string } = {}
+): Promise<{ visits: Visit[]; next_before: string | null }> {
+	const params = new URLSearchParams();
+	if (range.before) params.set('before', range.before);
+	if (range.after) params.set('after', range.after);
+	const res = await fetch(`/api/visits${params.size ? `?${params}` : ''}`);
 	if (!res.ok) throw new Error(`GET /api/visits failed: ${res.status}`);
 	return res.json();
+}
+
+/** Start times of the visits in [from, to), for the calendar. */
+export async function visitTimes(from: Date, to: Date): Promise<Date[]> {
+	const params = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+	const res = await fetch(`/api/visits/times?${params}`);
+	if (!res.ok) throw new Error(`GET /api/visits/times failed: ${res.status}`);
+	const body: { times: string[] } = await res.json();
+	return body.times.map((t) => new Date(t));
 }
 
 // --- Pinning and storage ---------------------------------------------------------

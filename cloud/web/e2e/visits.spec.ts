@@ -92,3 +92,40 @@ test('clicking a still opens it full size; arrows step through, Esc closes', asy
 	await viewer.getByRole('button', { name: 'Close' }).click();
 	await expect(viewer).not.toBeVisible();
 });
+
+test('browse visits by date: the calendar marks days with visits, then narrow to an hour', async ({ page }, testInfo) => {
+	// Two visits on a day of this month (one per project, so they don't mix),
+	// at 10:15 and 14:40 in the browser's (= this machine's) time zone.
+	const now = new Date();
+	const dayOfMonth = testInfo.project.name === 'phone' ? 3 : 2;
+	const at = (h: number, m: number) => new Date(now.getFullYear(), now.getMonth(), dayOfMonth, h, m).toISOString();
+	const slug = `e2e-cal-${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', 'Calendar box ${testInfo.project.name}')`);
+	for (const [key, time] of [['morning', at(10, 15)], ['afternoon', at(14, 40)]]) {
+		sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at)
+		     SELECT id, '${slug}-${key}', '${time}' FROM camera WHERE slug = '${slug}'`);
+	}
+
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	await page.getByRole('button', { name: 'Browse by date' }).click();
+	const calendar = page.getByTestId('visit-calendar');
+	const day = calendar.getByRole('button', { name: /: 2 visits$/ }).filter({ hasText: String(dayOfMonth) });
+	await expect(day).toBeEnabled();
+	// A day with no visits can't be picked (the 1st has none in these tests).
+	await expect(calendar.getByTestId('calendar-day').first()).toBeDisabled();
+
+	await day.click();
+	await expect(page.getByTestId('visit-filter')).toContainText('Showing');
+	const mine = page.getByTestId('visit').filter({ hasText: `Calendar box ${testInfo.project.name}` });
+	await expect(mine).toHaveCount(2);
+
+	// The hour strip: only 10 AM and 2 PM have visits; narrow to 10 AM.
+	const strip = page.getByTestId('hour-strip');
+	await expect(strip.getByRole('button', { name: /: 1 visit$/ })).toHaveCount(2);
+	await strip.getByRole('button', { name: /^10.*: 1 visit$/ }).click();
+	await expect(mine).toHaveCount(1);
+
+	// Back to the latest visits.
+	await page.getByRole('button', { name: 'Show latest' }).click();
+	await expect(page.getByTestId('visit-filter')).toHaveCount(0);
+});
