@@ -425,6 +425,24 @@ pub async fn logout(auth: AuthSession) -> Result<StatusCode, AppError> {
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Deserialize)]
+pub struct ProfileUpdate {
+    name: Option<String>,
+}
+
+/// POST /api/me {name} — change my display name (blank clears it).
+pub async fn update_me(State(state): State<AppState>, auth: AuthSession, Json(req): Json<ProfileUpdate>) -> Result<Response, AppError> {
+    let Some(user) = auth.user().await else {
+        return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response());
+    };
+    let name = req.name.as_deref().map(str::trim).filter(|n| !n.is_empty());
+    if name.is_some_and(|n| n.chars().count() > 80 || n.chars().any(char::is_control)) {
+        return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "Names can be up to 80 characters." }))).into_response());
+    }
+    sqlx::query!("UPDATE app_user SET name = ? WHERE id = ?", name, user.id).execute(&state.db).await?;
+    Ok(Json(json!({ "name": name })).into_response())
+}
+
 /// GET /api/me — who is signed in (401 if nobody).
 pub async fn me(auth: AuthSession) -> Response {
     match auth.user().await {

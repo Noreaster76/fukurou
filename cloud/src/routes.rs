@@ -130,7 +130,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
     let auth_layer = AuthManagerLayerBuilder::new(Backend::new(state.db.clone()), sessions).build();
 
     let mut api = Router::new()
-        .route("/me", get(auth::me))
+        .route("/me", get(auth::me).post(auth::update_me))
         .route("/visits", get(visits::list))
         .route("/alerts", get(alert_settings::get).post(alert_settings::set))
         .route("/push/subscribe", post(alert_settings::subscribe))
@@ -1087,5 +1087,22 @@ mod tests {
         post_json(&app, "/api/push/unsubscribe", json!({ "endpoint": "https://fcm.googleapis.com/fcm/send/abc" }), Some(&fan)).await;
         let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/alerts", Some(&fan)).await.body).unwrap();
         assert_eq!(v["push_subscriptions"], 0);
+    }
+
+
+    #[sqlx::test]
+    async fn people_can_change_their_display_name(db: SqlitePool) {
+        let app = app(db.clone());
+        assert_eq!(post_json(&app, "/api/me", json!({ "name": "Gabe" }), None).await.status, StatusCode::UNAUTHORIZED);
+        let me = signed_in(&app, &db, "owl@example.com", "viewer").await;
+        let res = post_json(&app, "/api/me", json!({ "name": "  Owl Fan  " }), Some(&me)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert!(get(&app, "/api/me", Some(&me)).await.body.contains(r#""name":"Owl Fan""#));
+        // Blank clears it; too long or control characters are refused.
+        post_json(&app, "/api/me", json!({ "name": " " }), Some(&me)).await;
+        assert!(get(&app, "/api/me", Some(&me)).await.body.contains(r#""name":null"#));
+        let long = "x".repeat(81);
+        assert_eq!(post_json(&app, "/api/me", json!({ "name": long }), Some(&me)).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&app, "/api/me", json!({ "name": "a\nb" }), Some(&me)).await.status, StatusCode::BAD_REQUEST);
     }
 }
