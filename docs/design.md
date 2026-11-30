@@ -392,6 +392,10 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   camera's burned-in clock.
 
 **Done**
+- Queue items 1, 3, 4, 5 (2026-11-29, overnight): motion-gated stills,
+  browsing visits by date (calendar + hour strip), departure clips framed
+  on the last significant motion, full-size still viewer. See "Motion
+  findings" below.
 - Separate views (queue item 2): Visits, Profile (name, alerts, sign out),
   and Admin (Users / Storage / Email / Security tabs) with a role-aware nav
   bar; deployed 2026-11-29.
@@ -412,7 +416,7 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   2026-11-29.
 
 **Queued 2026-11-29 (from review)**
-1. **Motion-gated stills.** Instead of a still every 5 minutes regardless,
+1. ~~**Motion-gated stills.**~~ Done. Instead of a still every 5 minutes regardless,
    take the next still only if there's been motion since the last one (still
    at most one per 5 minutes). A sleeping owl then yields a few stills, not a
    near-identical one every 5 minutes. (Optionally later: compare images on
@@ -421,16 +425,16 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
    **Profile** (everyone: name, alert settings, sign-out), and **Admin**
    (admins: users, storage, email, passkeys/security), with a nav bar showing
    only what each role may see — instead of stacking every panel on one page.
-3. **Browse visits by date and time.** A calendar (date picker) that marks
+3. ~~**Browse visits by date and time.**~~ Done. A calendar (date picker) that marks
    which days have visits (and how many), and within a day an hour-by-hour
    strip showing when visits happened; plus pagination. Needs a small
    "visit counts per day/hour" API. No typing raw dates.
-4. **Better departure clips.** The departure clip is the minute before the
+4. ~~**Better departure clips.**~~ Done. The departure clip is the minute before the
    visit's last motion, but motion can linger after the owl leaves (light,
    settling nest material), so it often shows an empty box. Anchor it on the
    last *significant* burst of motion near the end (largest motion counts /
    object detections), checked against real visits.
-5. **Larger stills.** Clicking a thumbnail opens the still full size in a
+5. ~~**Larger stills.**~~ Done. Clicking a thumbnail opens the still full size in a
    modal (shadcn Dialog), closable with Esc or a tap outside.
 
 **Nice to have**
@@ -467,3 +471,32 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   instead of Postgres; email via the Gmail API on the owner's Google account.
 - 2026-11-29: object storage on Tigris via Fly (no extra account; Fly plan
   moved to Pay As You Go, which add-ons require).
+
+## Motion findings (2026-11-29, from Nov 26–29 footage)
+
+Data: Frigate's recordings API (per-10 s segment `motion`, `objects`, and a
+16×16 `motion_heatmap`), replayed through the relay's tracker with
+`fukurou-relay replay`.
+
+- **The camera clock was the main false positive.** Until Frigate restarted
+  with the clock mask (Nov 29, 3:21 PM), 50–100% of each hour's motion sat
+  in the heatmap cells over the burned-in clock's seconds digits; Frigate
+  recorded ~100% of every night and ~30% of every day. Since the restart:
+  zero clock motion, and nights are nearly silent.
+- **What's left is faint flicker** in the empty box at night (motion 5–10,
+  near the wire mesh: insects or infrared noise), 1–2 segments at a time.
+  The relay used to make each one a visit (threshold 1).
+- **Real activity is loud**: the owl's 74-minute dusk visit had median
+  motion 136, peaks ~600, and 33 segments with detections.
+- **Relay thresholds** (now): a visit starts at motion ≥ 50 or a detection
+  (`RELAY_START_MOTION`) and continues while motion ≥ 10
+  (`RELAY_MIN_MOTION`). Replaying the post-mask footage: 8 visits → 3 (the
+  five night flickers gone, all real ones kept); stills 24 → 18.
+- **Departure clips**: the owl's exit (heavy motion stopping at 4:56:23 PM)
+  was followed by ~40 s of faint motion that stretched the visit's end; the
+  old clip (last minute before the end) left the exit in its first seconds.
+  The clip is now 45 s before to 15 s after the last significant motion.
+- **The camera's clock runs 60 s slow**: it's set to use the Pi for NTP
+  (192.168.68.212, allowed by chrony) but has never queried it.
+  Cosmetic only — Frigate timestamps with the Pi's clock.
+
