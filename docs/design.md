@@ -497,6 +497,19 @@ Data: Frigate's recordings API (per-10 s segment `motion`, `objects`, and a
   old clip (last minute before the end) left the exit in its first seconds.
   The clip is now 45 s before to 15 s after the last significant motion.
 - **The camera's clock runs 60 s slow**: it's set to use the Pi for NTP
-  (192.168.68.212, allowed by chrony) but has never queried it.
-  Cosmetic only — Frigate timestamps with the Pi's clock.
+  (192.168.68.212, allowed by chrony) but has never queried it — nor any
+  other time server (the egress log shows no NTP attempts in 4 days).
+  Cosmetic only — Frigate timestamps with the Pi's clock. **Parked**
+  (2026-11-30): watch the firewall counter
+  `sudo nft list counter inet fukurou_camera camera_ntp` for any request.
+- **Right-edge flicker (Nov 29, 9–10 PM)**: motion up to 82 at the frame's
+  right edge, about a fifth of the way down, with nothing visible — likely
+  a spider web catching the infrared light. Not masked (masking risks
+  missing the owl); to be cleaned out of the box in person while it's
+  unoccupied.
+- **The owl can be in the box at any hour**, day or night; nothing in the
+  relay or the clean-up depends on time of day.
+- **Clean-up (2026-11-30)**: deleted the 6 uploaded visits with no detection
+  and peak non-clock motion under 25 (`fukurou-cloud delete-visits`); kept
+  every visit above that, including two likely spider-web ones.
 
