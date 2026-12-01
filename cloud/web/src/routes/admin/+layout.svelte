@@ -8,6 +8,7 @@
 
 	const tabs = [
 		{ href: '/admin/users', label: 'Users' },
+		{ href: '/admin/camera', label: 'Camera' },
 		{ href: '/admin/storage', label: 'Storage' },
 		{ href: '/admin/email', label: 'Email' },
 		{ href: '/admin/security', label: 'Security' }
