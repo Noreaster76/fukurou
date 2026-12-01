@@ -12,6 +12,7 @@
 		type CameraHealth
 	} from '#lib/api.js';
 	import { preparePhoto } from '#lib/photo.js';
+	import { tick } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
@@ -86,7 +87,7 @@
 		}, files.length === 1 ? 'Photo added. Use “Insert” to place it in the text.' : 'Photos added.');
 	}
 
-	function insert(photo: AboutPhotoInfo) {
+	async function insert(photo: AboutPhotoInfo) {
 		const snippet = `![Describe the photo](photo:${photo.id})`;
 		const at = textarea?.selectionStart ?? markdown.length;
 		const before = markdown.slice(0, at);
@@ -95,11 +96,11 @@
 		const pre = before && !before.endsWith('\n\n') ? (before.endsWith('\n') ? '\n' : '\n\n') : '';
 		const post = after.startsWith('\n') ? '' : '\n\n';
 		markdown = before + pre + snippet + post + after;
-		requestAnimationFrame(() => {
-			const start = before.length + pre.length + 2;
-			textarea?.focus();
-			textarea?.setSelectionRange(start, start + 'Describe the photo'.length);
-		});
+		// Once the text box shows it: select "Describe the photo", ready to type over.
+		await tick();
+		const start = before.length + pre.length + 2;
+		textarea?.focus();
+		textarea?.setSelectionRange(start, start + 'Describe the photo'.length);
 	}
 
 	function remove(photo: AboutPhotoInfo) {
