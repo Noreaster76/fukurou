@@ -233,7 +233,9 @@ fn security_headers() -> [(HeaderName, HeaderValue); 4] {
         (header::REFERRER_POLICY, HeaderValue::from_static("same-origin")),
         (
             HeaderName::from_static("permissions-policy"),
-            HeaderValue::from_static("camera=(), microphone=(), geolocation=()"),
+            // Geolocation only for fukurō's own pages (an admin can fill in a
+            // camera's location from their device); nothing embedded gets it.
+            HeaderValue::from_static("camera=(), microphone=(), geolocation=(self)"),
         ),
     ]
 }
