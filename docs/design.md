@@ -392,6 +392,11 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   camera's burned-in clock.
 
 **Done**
+- Ready-to-share pass (2026-11-30): alert emails link to Profile; privacy
+  page covers notifications/push services, alert settings, display names
+  and Tigris; visits say "animal detected" instead of the raw label (the
+  owl reads as "cat"); camera health — per-minute Pi check-ins, a status
+  line on Visits, and outage emails to admins (one per outage, ≤1/day).
 - Queue items 1, 3, 4, 5 (2026-11-29, overnight): motion-gated stills,
   browsing visits by date (calendar + hour strip), departure clips framed
   on the last significant motion, full-size still viewer. See "Motion

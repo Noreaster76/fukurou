@@ -72,6 +72,14 @@ visit (`/#visit-N`) and need a sign-in. Push uses Web Push with a VAPID key
 major push services. On iPhone/iPad, notifications work once fukurō is added
 to the Home Screen (the site is an installable web app).
 
+## Camera health
+
+The Pi's relay checks in every minute, saying whether Frigate is receiving
+video. The Visits page shows each camera's status (working / no video /
+offline). When a camera has had no video for an hour, every active admin is
+emailed — telling a silent Pi apart from a camera without video — at most
+**once per outage and once a day**.
+
 ## Storage budget and pinning
 
 Clips and stills live in the bucket under a **budget** (default 10 GB;
