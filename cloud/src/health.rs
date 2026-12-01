@@ -57,7 +57,7 @@ pub async fn list(State(state): State<AppState>, auth: AuthSession) -> Result<Re
         return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response());
     }
     let cameras = sqlx::query!(
-        r#"SELECT id AS "id!", name, checked_in_at, streaming_at, about_markdown != '' OR EXISTS
+        r#"SELECT id AS "id!", name, checked_in_at, streaming_at, about_markdown != '' OR latitude IS NOT NULL OR EXISTS
                   (SELECT 1 FROM camera_photo p WHERE p.camera_id = camera.id) AS "has_about!: bool"
            FROM camera ORDER BY name"#
     )

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", name, checked_in_at, streaming_at, about_markdown != '' OR EXISTS\n                  (SELECT 1 FROM camera_photo p WHERE p.camera_id = camera.id) AS \"has_about!: bool\"\n           FROM camera ORDER BY name",
+  "query": "SELECT id AS \"id!\", name, checked_in_at, streaming_at, about_markdown != '' OR latitude IS NOT NULL OR EXISTS\n                  (SELECT 1 FROM camera_photo p WHERE p.camera_id = camera.id) AS \"has_about!: bool\"\n           FROM camera ORDER BY name",
   "describe": {
     "columns": [
       {
@@ -65,5 +65,5 @@
       false
     ]
   },
-  "hash": "1f52ffb1b8eefefb6ccf4f203fb057031d9b91da430e341b4130c77f0858d76a"
+  "hash": "7744dde590f51192c528bd5f09e0a9a84eb1bee739c1415ec7a32a35358d2554"
 }
