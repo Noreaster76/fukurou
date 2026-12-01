@@ -28,6 +28,13 @@ impl Frigate {
         Ok(res)
     }
 
+    /// Is Frigate receiving video from the camera right now?
+    pub async fn streaming(&self) -> anyhow::Result<bool> {
+        let stats: serde_json::Value = self.get("/api/stats").await?.json().await?;
+        let fps = stats["cameras"][&self.camera]["camera_fps"].as_f64().unwrap_or(0.0);
+        Ok(fps > 0.0)
+    }
+
     /// Recording segments overlapping [after, before] (Unix seconds).
     pub async fn segments(&self, after: f64, before: f64) -> anyhow::Result<Vec<Segment>> {
         let path = format!("/api/{}/recordings?after={after:.0}&before={before:.0}", self.camera);

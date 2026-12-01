@@ -163,6 +163,8 @@ async fn main() -> anyhow::Result<()> {
     }
     tracing::info!(camera = config.camera, queued = state.queue.len(), "relay started");
 
+    // Check in with the cloud app about once a minute (camera health).
+    let mut last_heartbeat: Option<tokio::time::Instant> = None;
     let mut tick = tokio::time::interval(config.poll);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -176,6 +178,17 @@ async fn main() -> anyhow::Result<()> {
             tracing::warn!(err = format!("{err:#}"), "couldn't read from Frigate; will retry");
         }
         state.save(&config.state_path)?;
+        if last_heartbeat.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+            last_heartbeat = Some(tokio::time::Instant::now());
+            // Frigate unreachable counts as "no video": the Pi is up, the camera isn't seen.
+            let streaming = frigate.streaming().await.unwrap_or_else(|err| {
+                tracing::warn!(err = format!("{err:#}"), "couldn't read Frigate's stats");
+                false
+            });
+            if let Err(err) = cloud.heartbeat(streaming).await {
+                tracing::warn!(err = format!("{err:#}"), "check-in with the cloud app failed; will retry");
+            }
+        }
         work_queue(&frigate, &cloud, &mut state, &config.state_path).await?;
     }
     state.save(&config.state_path)?;

@@ -66,6 +66,12 @@ impl Cloud {
         Ok(body)
     }
 
+    /// "Still here", and whether the camera's video is coming through.
+    pub async fn heartbeat(&self, streaming: bool) -> anyhow::Result<()> {
+        self.post("/api/device/heartbeat", json!({ "streaming": streaming })).await?;
+        Ok(())
+    }
+
     pub async fn upsert_visit(&self, key: &str, start: f64, end: Option<f64>, label: Option<&str>) -> anyhow::Result<()> {
         self.post(
             "/api/device/visits",
