@@ -344,3 +344,38 @@ export async function renameCamera(cameraId: number, name: string): Promise<{ na
 	const res = await postJson<{ name?: string; error?: string }>(`/api/admin/cameras/${cameraId}/name`, { name });
 	return res.ok && res.data.name ? { name: res.data.name } : (res.data.error ?? `failed (${res.status})`);
 }
+
+// --- Camera time and weather ----------------------------------------------------
+
+export type Conditions = {
+	timezone: string;
+	weather: { temperature_c: number; weather_code: number; is_day: boolean } | null;
+};
+
+export async function getConditions(cameraId: number): Promise<Conditions> {
+	const res = await fetch(`/api/cameras/${cameraId}/conditions`);
+	if (!res.ok) throw new Error(`loading the camera's weather failed (${res.status})`);
+	return res.json();
+}
+
+export type CameraLocation = { latitude: number | null; longitude: number | null; timezone: string };
+
+export async function getLocation(cameraId: number): Promise<CameraLocation> {
+	const res = await fetch(`/api/admin/cameras/${cameraId}/location`);
+	if (!res.ok) throw new Error(`loading the camera's location failed (${res.status})`);
+	return res.json();
+}
+
+/** Save (or, with nulls, clear) a camera's location; returns it or an error message. */
+export async function setLocation(
+	cameraId: number,
+	latitude: number | null,
+	longitude: number | null
+): Promise<CameraLocation | string> {
+	await ensureStepUp();
+	const res = await postJson<CameraLocation & { error?: string }>(`/api/admin/cameras/${cameraId}/location`, {
+		latitude,
+		longitude
+	});
+	return res.ok ? res.data : (res.data.error ?? `failed (${res.status})`);
+}

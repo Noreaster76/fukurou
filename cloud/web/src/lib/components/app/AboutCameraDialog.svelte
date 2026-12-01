@@ -3,6 +3,7 @@
 	// Esc, a click outside, or Close dismisses it.
 	import { getAbout, type About } from '#lib/api.js';
 	import AboutContent from './AboutContent.svelte';
+	import CameraConditions from './CameraConditions.svelte';
 
 	let { cameraId = $bindable<number | null>(null) }: { cameraId?: number | null } = $props();
 
@@ -45,13 +46,16 @@
 				Close
 			</button>
 		</header>
-		<div class="overflow-y-auto px-5 py-4">
+		<div class="flex flex-col gap-4 overflow-y-auto px-5 py-4">
+			{#if cameraId !== null}
+				<CameraConditions {cameraId} />
+			{/if}
 			{#if failed}
 				<p class="text-destructive text-sm">Couldn’t load this. Please try again.</p>
 			{:else if !about}
 				<p class="text-muted-foreground text-sm">Loading…</p>
 			{:else if !about.markdown.trim()}
-				<p class="text-muted-foreground text-sm">Nothing here yet.</p>
+				{#if !about.photos.length}<p class="text-muted-foreground text-sm">No description yet.</p>{/if}
 			{:else}
 				<AboutContent markdown={about.markdown} photos={about.photos} />
 			{/if}
