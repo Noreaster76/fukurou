@@ -93,6 +93,8 @@ test('an admin enrolls a passkey, then steps up with it in a new session', async
 	// Removing them (allowed while unlocked) returns to "add one".
 	await page.getByRole('button', { name: 'Remove' }).first().click();
 	await expect(page.getByTestId('security-note')).toHaveText('Passkey removed.');
+	// Wait for the list to refresh (the note appears first).
+	await expect(page.getByRole('button', { name: 'Remove' })).toHaveCount(1);
 	await page.getByRole('button', { name: 'Remove' }).click();
 	await expect(page.getByTestId('security-note')).toHaveText('Passkey removed.');
 	await expect(page.getByTestId('passkey-list')).toHaveCount(0);
