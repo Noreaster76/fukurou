@@ -1,0 +1,16 @@
+# Local development only: an S3-compatible bucket on this machine, so uploads
+# and signed URLs work exactly as they do with Tigris in production.
+# Started by `cloud/dev.sh`. Files live in a Docker volume (the server needs
+# extended file attributes, which Docker Desktop's shared folders lack);
+# `docker compose -f cloud/dev/compose.yml down -v` wipes them.
+services:
+  bucket:
+    image: versity/versitygw:v1.10.0
+    command: ["--access", "devkey", "--secret", "devsecret-not-a-real-secret", "posix", "/data"]
+    ports:
+      - "127.0.0.1:7070:7070"
+    volumes:
+      - dev-bucket:/data
+
+volumes:
+  dev-bucket:

@@ -14,8 +14,33 @@ device API the Pi's relay talks to. Design: [`../docs/design.md`](../docs/design
 
 ## Develop
 
-Prerequisites: Rust (`rustup`), Node 24+. (Docker only for building the
-production image locally.)
+Prerequisites: Rust (`rustup`), Node 24+, Docker (a local bucket),
+sqlx-cli.
+
+### The whole app, locally (start here)
+
+```sh
+cloud/dev.sh --seed [photo.jpg …]   # first time: sample camera + visits; photos become stills
+cloud/dev.sh                        # later runs
+```
+
+Open http://localhost:5173 and sign in with the link it prints
+(`/api/auth/dev-login?email=dev@example.com&step_up=1`: an admin, passkey check
+skipped). It runs a local S3-compatible bucket in Docker
+(`dev/compose.yml`), the Rust server on :3000 with `DEV_LOGIN=1`, and the
+hot-reloading front end on :5173. Uploads, signed URLs and images work exactly
+as in production. Data: `data/dev.db` and a Docker volume. Production is never
+touched.
+
+### Workflow (fukurō is in production)
+
+1. Work on a branch, committing in small steps.
+2. Try it locally with `cloud/dev.sh`; run the tests (`cargo test`,
+   `cd web && npx playwright test`).
+3. Once it's been reviewed locally: merge to `main`, push, `fly deploy`
+   (and copy `relay/` to the Pi if it changed).
+
+### Pieces separately
 
 ```sh
 cd cloud

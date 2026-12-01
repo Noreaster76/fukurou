@@ -3,6 +3,10 @@ import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { defineConfig } from 'vite';
 
+// Local development (cloud/dev.sh) serves media from a bucket on this
+// machine; production builds never set this.
+const devBucket = process.env.FUKUROU_DEV_BUCKET_ORIGIN ? [process.env.FUKUROU_DEV_BUCKET_ORIGIN] : [];
+
 export default defineConfig({
 	plugins: [
 		tailwindcss(),
@@ -31,8 +35,8 @@ export default defineConfig({
 					'style-src': ['self', 'unsafe-inline'],
 					// Clips and stills come straight from the (private) Tigris bucket
 					// via short-lived signed URLs.
-					'img-src': ['self', 'data:', 'blob:', 'https://*.fly.storage.tigris.dev'],
-					'media-src': ['self', 'blob:', 'https://*.fly.storage.tigris.dev'],
+					'img-src': ['self', 'data:', 'blob:', 'https://*.fly.storage.tigris.dev', ...devBucket],
+					'media-src': ['self', 'blob:', 'https://*.fly.storage.tigris.dev', ...devBucket],
 					'connect-src': ['self'],
 					'object-src': ['none'],
 					'base-uri': ['self']
