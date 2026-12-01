@@ -136,6 +136,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/cameras", get(crate::health::list))
         .route("/cameras/{id}/about", get(crate::about::get))
         .route("/admin/cameras/{id}/about", post(crate::about::save))
+        .route("/admin/cameras/{id}/name", post(crate::about::rename))
         .route(
             "/admin/cameras/{id}/photos",
             post(crate::about::upload_photo)
@@ -1226,5 +1227,35 @@ mod tests {
         assert_eq!(storage.size(&key).await.unwrap(), None);
         let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras/1/about", Some(&viewer)).await.body).unwrap();
         assert_eq!(v["photos"], json!([]));
+    }
+
+    #[sqlx::test]
+    async fn renaming_a_camera_changes_its_name_everywhere_including_alert_emails(db: SqlitePool) {
+        let (app, _, token, mailer) = device_app_with_mailer(db.clone()).await;
+        invite(&db, "boss@example.com", "admin").await;
+        let viewer = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+        let rename = |name: &str| json!({ "name": name });
+
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/name", rename("Hacked"), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        let res = post_json(&app, "/api/admin/cameras/1/name", rename("  Screech   Owl  House "), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+        assert!(res.body.contains(r#""name":"Screech Owl House""#), "whitespace tidied: {}", res.body);
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/name", rename("   "), Some(&boss)).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/name", rename(&"x".repeat(61)), Some(&boss)).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&app, "/api/admin/cameras/9/name", rename("Nope"), Some(&boss)).await.status, StatusCode::NOT_FOUND);
+        crate::device::create_camera(&db, "garden", "Garden").await.unwrap();
+        assert_eq!(post_json(&app, "/api/admin/cameras/2/name", rename("screech owl house"), Some(&boss)).await.status, StatusCode::CONFLICT);
+
+        // Shown everywhere: camera status, About, alert settings, visits, and alert emails.
+        for path in ["/api/cameras", "/api/cameras/1/about", "/api/alerts"] {
+            assert!(get(&app, path, Some(&viewer)).await.body.contains("Screech Owl House"), "{path}");
+        }
+        turn_on_email_alerts(&db, "fan@example.com").await;
+        start_visit(&app, &token, "v1").await;
+        assert!(get(&app, "/api/visits", Some(&viewer)).await.body.contains(r#""camera":"Screech Owl House""#));
+        assert!(mailer.last_sent_to(Some("fan@example.com")).unwrap().subject.contains("Screech Owl House"));
+        let audit: String = sqlx::query_scalar("SELECT target FROM audit_log WHERE action = 'camera.rename'").fetch_one(&db).await.unwrap();
+        assert_eq!(audit, "1: Owl box → Screech Owl House");
     }
 }

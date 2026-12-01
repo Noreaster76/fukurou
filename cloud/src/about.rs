@@ -2,6 +2,7 @@
 //!
 //!   GET  /api/cameras/{id}/about                     everyone signed in
 //!   POST /api/admin/cameras/{id}/about {markdown}    admins (passkey check)
+//!   POST /api/admin/cameras/{id}/name {name}         admins: rename the camera
 //!   POST /api/admin/cameras/{id}/photos              admins; body = the image
 //!   POST /api/admin/cameras/{id}/photos/{pid}/delete admins
 //!
@@ -107,6 +108,49 @@ pub async fn save(
     }
     audit(&state.db, Some(admin.id), "camera.about", Some(&camera_id.to_string())).await?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+#[derive(Deserialize)]
+pub struct RenameRequest {
+    name: String,
+}
+
+pub const MAX_NAME_CHARS: usize = 60;
+
+/// Rename a camera. Everything that shows the name (visits, status, alerts,
+/// emails) reads it when it's shown or sent, so the change applies
+/// everywhere from now on. The slug (storage paths, the Pi) stays.
+pub async fn rename(
+    State(state): State<AppState>,
+    auth: AuthSession,
+    session: Session,
+    Path(camera_id): Path<i64>,
+    Json(req): Json<RenameRequest>,
+) -> Result<Response, AppError> {
+    let admin = match require_stepped_up_admin(&auth, &session, &state.db).await {
+        Ok(a) => a,
+        Err(denied) => return Ok(denied),
+    };
+    let name = req.name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() || name.chars().count() > MAX_NAME_CHARS {
+        return Ok(error(StatusCode::BAD_REQUEST, "Names can be 1–60 characters."));
+    }
+    let taken = sqlx::query_scalar!(
+        r#"SELECT 1 AS "one!" FROM camera WHERE lower(name) = lower(?) AND id != ?"#,
+        name,
+        camera_id
+    )
+    .fetch_optional(&state.db)
+    .await?;
+    if taken.is_some() {
+        return Ok(error(StatusCode::CONFLICT, "Another camera already has that name."));
+    }
+    let Some(old) = sqlx::query_scalar!("SELECT name FROM camera WHERE id = ?", camera_id).fetch_optional(&state.db).await? else {
+        return Ok(error(StatusCode::NOT_FOUND, "no such camera"));
+    };
+    sqlx::query!("UPDATE camera SET name = ? WHERE id = ?", name, camera_id).execute(&state.db).await?;
+    audit(&state.db, Some(admin.id), "camera.rename", Some(&format!("{camera_id}: {old} → {name}"))).await?;
+    Ok(Json(json!({ "name": name })).into_response())
 }
 
 /// The image type, judged by the file's own first bytes (not by what the
