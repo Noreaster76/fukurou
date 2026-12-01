@@ -79,10 +79,18 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
             println!("deleted {deleted} visit(s); kept {skipped} (pinned media or not found)");
             Ok(())
         }
+        // Local development only: a camera and sample visits (spread over the
+        // past two weeks, for the calendar), with the given JPEGs as stills.
+        [cmd, images @ ..] if cmd == "dev-seed" => {
+            ensure!(std::env::var("APP_ENV").as_deref() != Ok("production"), "dev-seed is for local development only");
+            let storage = crate::storage::Storage::from_env()?;
+            println!("{}", dev_seed(db, storage.as_ref(), images).await?);
+            Ok(())
+        }
         _ => bail!(
             "usage: fukurou-cloud [create-admin <email> | reset-passkeys <email> | \
              create-camera <slug> <name…> | issue-device-token <slug> | revoke-device-tokens <slug> | \
-             generate-vapid-key | list-visits | delete-visits <id…>]"
+             generate-vapid-key | list-visits | delete-visits <id…> | dev-seed [image.jpg…]]"
         ),
     }
 }
@@ -120,3 +128,67 @@ pub async fn create_admin(db: &SqlitePool, email: &str) -> anyhow::Result<String
     tx.commit().await?;
     Ok(message)
 }
+
+async fn dev_seed(db: &SqlitePool, storage: Option<&crate::storage::Storage>, images: &[String]) -> anyhow::Result<String> {
+    let camera_id = match sqlx::query_scalar!(r#"SELECT id AS "id!" FROM camera WHERE slug = 'owl-box'"#).fetch_optional(db).await? {
+        Some(id) => id,
+        None => {
+            crate::device::create_camera(db, "owl-box", "Owl box").await?;
+            sqlx::query_scalar!(r#"SELECT id AS "id!" FROM camera WHERE slug = 'owl-box'"#).fetch_one(db).await?
+        }
+    };
+    sqlx::query!(
+        "UPDATE camera SET checked_in_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), streaming_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+        camera_id
+    )
+    .execute(db)
+    .await?;
+    let now = jiff::Timestamp::now();
+    let mut visits = 0;
+    let mut stills = 0;
+    // (days ago, hour offset) pairs: a few busy days, some quiet ones.
+    let when = [(0, 2), (0, 5), (1, 3), (2, 1), (2, 8), (2, 9), (4, 6), (7, 2), (9, 11), (13, 4)];
+    for (i, (days, hours)) in when.iter().enumerate() {
+        let start = now - jiff::SignedDuration::from_hours(days * 24 + hours);
+        let end = start + jiff::SignedDuration::from_mins(12);
+        let (start, end) = (format_ms(start), format_ms(end));
+        let key = format!("dev-seed-{i}");
+        let label = (i % 3 == 0).then_some("cat");
+        let visit_id = sqlx::query_scalar!(
+            r#"INSERT INTO visit (camera_id, visit_key, started_at, ended_at, label) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT (camera_id, visit_key) DO UPDATE SET started_at = excluded.started_at
+               RETURNING id AS "id!""#,
+            camera_id,
+            key,
+            start,
+            end,
+            label
+        )
+        .fetch_one(db)
+        .await?;
+        visits += 1;
+        if let (Some(storage), Some(path)) = (storage, images.get(i % images.len().max(1))) {
+            let bytes = std::fs::read(path)?;
+            let object_key = format!("cameras/owl-box/visits/{visit_id}/still-dev{i}.jpg");
+            let size = bytes.len() as i64;
+            storage.put(&object_key, bytes, "image/jpeg").await?;
+            sqlx::query!(
+                "INSERT INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)
+                 VALUES (?, 'still', ?, 'image/jpeg', ?, ?) ON CONFLICT (object_key) DO NOTHING",
+                visit_id,
+                object_key,
+                size,
+                start
+            )
+            .execute(db)
+            .await?;
+            stills += 1;
+        }
+    }
+    Ok(format!("seeded camera \"Owl box\" with {visits} visits and {stills} stills"))
+}
+
+fn format_ms(t: jiff::Timestamp) -> String {
+    t.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
