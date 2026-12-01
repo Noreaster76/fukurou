@@ -37,7 +37,9 @@ pub struct S3 {
 impl Storage {
     /// From the environment `fly storage create` sets up: BUCKET_NAME,
     /// AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION. The endpoint is
-    /// S3_ENDPOINT, defaulting to Tigris. `None` when no bucket is configured.
+    /// S3_ENDPOINT, defaulting to Tigris; S3_PATH_STYLE=1 addresses the
+    /// bucket as `endpoint/bucket/key` (local S3 servers) rather than
+    /// `bucket.endpoint/key`. `None` when no bucket is configured.
     pub fn from_env() -> anyhow::Result<Option<Self>> {
         let Ok(name) = std::env::var("BUCKET_NAME") else {
             return Ok(None);
@@ -47,7 +49,8 @@ impl Storage {
             std::env::var("AWS_SECRET_ACCESS_KEY").context("BUCKET_NAME is set but AWS_SECRET_ACCESS_KEY isn't")?;
         let region = std::env::var("AWS_REGION").unwrap_or_else(|_| "auto".into());
         let endpoint = std::env::var("S3_ENDPOINT").unwrap_or_else(|_| "https://fly.storage.tigris.dev".into());
-        let bucket = Bucket::new(endpoint.parse().context("S3_ENDPOINT")?, UrlStyle::VirtualHost, name, region)?;
+        let style = if std::env::var("S3_PATH_STYLE").is_ok_and(|v| v == "1") { UrlStyle::Path } else { UrlStyle::VirtualHost };
+        let bucket = Bucket::new(endpoint.parse().context("S3_ENDPOINT")?, style, name, region)?;
         let http = reqwest::Client::builder().timeout(Duration::from_secs(20)).build()?;
         Ok(Some(Storage::S3(Arc::new(S3 { bucket, credentials: Credentials::new(key, secret), http }))))
     }
@@ -90,6 +93,32 @@ impl Storage {
                 }
             }
             Storage::Fake(objects) => Ok(objects.lock().unwrap().get(key).copied()),
+        }
+    }
+
+    /// Upload `bytes` from this server (for small files such as admins'
+    /// photos; the Pi uploads video directly with `upload_url`).
+    pub async fn put(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> anyhow::Result<()> {
+        match self {
+            Storage::S3(s3) => {
+                let url = s3.bucket.put_object(Some(&s3.credentials), key).sign(Duration::from_secs(60));
+                let res = s3
+                    .http
+                    .put(url)
+                    .header("content-type", content_type)
+                    .body(bytes)
+                    .send()
+                    .await
+                    .context("uploading to the bucket")?;
+                if !res.status().is_success() {
+                    bail!("bucket answered {} to PUT {key}", res.status());
+                }
+                Ok(())
+            }
+            Storage::Fake(objects) => {
+                objects.lock().unwrap().insert(key.to_owned(), bytes.len() as u64);
+                Ok(())
+            }
         }
     }
 

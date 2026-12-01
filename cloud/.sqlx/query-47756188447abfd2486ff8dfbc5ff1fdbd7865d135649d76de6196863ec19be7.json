@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO visit (camera_id, visit_key, started_at, ended_at, label) VALUES (?, ?, ?, ?, ?)\n               ON CONFLICT (camera_id, visit_key) DO UPDATE SET started_at = excluded.started_at\n               RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "47756188447abfd2486ff8dfbc5ff1fdbd7865d135649d76de6196863ec19be7"
+}

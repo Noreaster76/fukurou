@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)\n                 VALUES (?, 'still', ?, 'image/jpeg', ?, ?) ON CONFLICT (object_key) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "38d9bea0db3f1fdbe53269c575a9f0daf6dae934f24ca0f2989e4cbc0b973602"
+}
