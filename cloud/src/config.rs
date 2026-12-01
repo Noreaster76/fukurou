@@ -37,6 +37,8 @@ pub struct Config {
     /// VAPID private key for Web Push (base64url). Required in production;
     /// random per run otherwise.
     pub vapid_private_key: Option<String>,
+    /// Open-Meteo's API root, for camera weather (OPEN_METEO_URL).
+    pub weather_url: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -112,6 +114,7 @@ impl Config {
                 None if production => bail!("VAPID_PRIVATE_KEY must be set in production (fukurou-cloud generate-vapid-key)"),
                 None => None,
             },
+            weather_url: non_empty("OPEN_METEO_URL").unwrap_or_else(|| "https://api.open-meteo.com".into()),
         })
     }
 }

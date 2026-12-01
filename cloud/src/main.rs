@@ -10,6 +10,7 @@ mod alert_settings;
 mod alerts;
 mod auth;
 mod cli;
+mod conditions;
 mod config;
 mod crypto;
 mod device;

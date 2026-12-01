@@ -60,6 +60,8 @@ pub struct AppState {
     pub storage: Option<Storage>,
     /// Web Push (phone/browser notifications).
     pub push: crate::push::Push,
+    /// Current weather at cameras' locations (cached).
+    pub weather: crate::conditions::Weather,
 }
 
 impl AppState {
@@ -91,6 +93,7 @@ impl AppState {
             public_url: config.public_url.as_str().into(),
             storage: config.storage.clone(),
             push: crate::push::Push::new(config.vapid_private_key.as_deref(), &config.public_url)?,
+            weather: crate::conditions::Weather::new(&config.weather_url)?,
         })
     }
 
@@ -137,6 +140,11 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/cameras/{id}/about", get(crate::about::get))
         .route("/admin/cameras/{id}/about", post(crate::about::save))
         .route("/admin/cameras/{id}/name", post(crate::about::rename))
+        .route("/cameras/{id}/conditions", get(crate::conditions::get))
+        .route(
+            "/admin/cameras/{id}/location",
+            get(crate::conditions::get_location).post(crate::conditions::set_location),
+        )
         .route(
             "/admin/cameras/{id}/photos",
             post(crate::about::upload_photo)
@@ -272,6 +280,9 @@ mod tests {
             email_backend: EmailBackend::Log,
             storage: Some(Storage::fake()),
             vapid_private_key: None,
+            // Nothing listens on port 9: weather is "unavailable" unless a
+            // test supplies a stand-in.
+            weather_url: "http://127.0.0.1:9".into(),
         }
     }
 
@@ -1257,5 +1268,48 @@ mod tests {
         assert!(mailer.last_sent_to(Some("fan@example.com")).unwrap().subject.contains("Screech Owl House"));
         let audit: String = sqlx::query_scalar("SELECT target FROM audit_log WHERE action = 'camera.rename'").fetch_one(&db).await.unwrap();
         assert_eq!(audit, "1: Owl box → Screech Owl House");
+    }
+
+    #[sqlx::test]
+    async fn admins_set_a_location_viewers_see_time_and_weather_but_not_coordinates(db: SqlitePool) {
+        let (url, _, _) = crate::conditions::tests::fake_open_meteo().await;
+        let mut config = test_config();
+        config.weather_url = url;
+        let app = app_with(db.clone(), &config);
+        crate::device::create_camera(&db, "owl-box", "Owl box").await.unwrap();
+        sqlx::query("UPDATE camera SET timezone = 'America/Chicago'").execute(&db).await.unwrap();
+        invite(&db, "boss@example.com", "admin").await;
+        let viewer = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+
+        // No location yet: the time zone, but no weather.
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras/1/conditions", Some(&viewer)).await.body).unwrap();
+        assert_eq!(v, json!({ "timezone": "America/Chicago", "weather": null }));
+        assert_eq!(get(&app, "/api/cameras/1/conditions", None).await.status, StatusCode::UNAUTHORIZED);
+
+        // Only stepped-up admins set it, and only valid coordinates.
+        let here = json!({ "latitude": 40.788581234, "longitude": -73.966101234 });
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/location", here.clone(), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(get(&app, "/api/admin/cameras/1/location", Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        for bad in [json!({ "latitude": 91, "longitude": 0 }), json!({ "latitude": 40, "longitude": null })] {
+            assert_eq!(post_json(&app, "/api/admin/cameras/1/location", bad, Some(&boss)).await.status, StatusCode::BAD_REQUEST);
+        }
+        let res = post_json(&app, "/api/admin/cameras/1/location", here, Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+        let v: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        assert_eq!(v["latitude"], 40.78858, "stored to ~1 m");
+        assert_eq!(v["timezone"], "America/New_York", "time zone follows the location");
+
+        // Viewers: weather and time zone, never the coordinates.
+        let body = get(&app, "/api/cameras/1/conditions", Some(&viewer)).await.body;
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["timezone"], "America/New_York");
+        assert_eq!(v["weather"], json!({ "temperature_c": 4.5, "weather_code": 61, "is_day": false }));
+        assert!(!body.contains("40.7") && !body.contains("73.9"), "{body}");
+
+        // Clearing the location: no weather; the time zone stays.
+        post_json(&app, "/api/admin/cameras/1/location", json!({ "latitude": null, "longitude": null }), Some(&boss)).await;
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras/1/conditions", Some(&viewer)).await.body).unwrap();
+        assert_eq!(v, json!({ "timezone": "America/New_York", "weather": null }));
     }
 }

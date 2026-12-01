@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE camera SET latitude = ?, longitude = ?, timezone = COALESCE(?, timezone) WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "0e67df1613f692cccb2f1e7d1c188a102d5f14919956e9183381df243145becb"
+}
