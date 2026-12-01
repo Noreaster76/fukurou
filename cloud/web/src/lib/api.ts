@@ -282,10 +282,58 @@ export async function updateName(name: string): Promise<string | null> {
 
 // --- Camera health -----------------------------------------------------------------
 
-export type CameraHealth = { name: string; checked_in_at: string | null; streaming_at: string | null };
+export type CameraHealth = {
+	id: number;
+	name: string;
+	checked_in_at: string | null;
+	streaming_at: string | null;
+	has_about: boolean;
+};
 
 export async function getCameras(): Promise<{ cameras: CameraHealth[]; now: string }> {
 	const res = await fetch('/api/cameras');
 	if (!res.ok) throw new Error(`GET /api/cameras failed: ${res.status}`);
 	return res.json();
+}
+
+// --- About this camera ----------------------------------------------------------
+
+export type AboutPhotoInfo = { id: number; url: string | null; bytes: number };
+export type About = {
+	camera_id: number;
+	name: string;
+	markdown: string;
+	updated_at: string | null;
+	photos: AboutPhotoInfo[];
+};
+
+export async function getAbout(cameraId: number): Promise<About> {
+	const res = await fetch(`/api/cameras/${cameraId}/about`);
+	if (!res.ok) throw new Error(`loading the camera's About text failed (${res.status})`);
+	return res.json();
+}
+
+/** Save the About text; returns an error message or null. */
+export async function saveAbout(cameraId: number, markdown: string): Promise<string | null> {
+	await ensureStepUp();
+	const res = await postJson<{ error?: string }>(`/api/admin/cameras/${cameraId}/about`, { markdown });
+	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
+}
+
+/** Upload one photo (already shrunk and re-encoded); returns it or an error message. */
+export async function uploadAboutPhoto(cameraId: number, photo: Blob): Promise<AboutPhotoInfo | string> {
+	await ensureStepUp();
+	const res = await fetch(`/api/admin/cameras/${cameraId}/photos`, {
+		method: 'POST',
+		headers: { 'Content-Type': photo.type || 'image/jpeg' },
+		body: photo
+	});
+	const data = await res.json().catch(() => ({}));
+	return res.ok ? data : (data.error ?? `upload failed (${res.status})`);
+}
+
+export async function deleteAboutPhoto(cameraId: number, photoId: number): Promise<string | null> {
+	await ensureStepUp();
+	const res = await postJson<{ error?: string }>(`/api/admin/cameras/${cameraId}/photos/${photoId}/delete`, {});
+	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
 }

@@ -2,6 +2,10 @@
 	// One line per camera: is it working? So "no new visits" can't be
 	// mistaken for "the owl is away" when really the camera is down.
 	import { getCameras, type CameraHealth } from '#lib/api.js';
+	import AboutCameraDialog from './AboutCameraDialog.svelte';
+
+	// The camera whose "About" pop-up is open.
+	let aboutCamera = $state<number | null>(null);
 
 	let cameras = $state<CameraHealth[]>([]);
 	let serverNow = $state(Date.now());
@@ -51,5 +55,11 @@
 	<p class="text-muted-foreground flex items-center gap-2 text-sm" data-testid="camera-status" data-tone={s.tone}>
 		<span class={['inline-block size-2 shrink-0 rounded-full', dot[s.tone]]} aria-hidden="true"></span>
 		<span><span class="text-foreground font-medium">{c.name}:</span> {s.text}</span>
+		{#if c.has_about}
+			<button type="button" class="ml-auto shrink-0 underline" onclick={() => (aboutCamera = c.id)}>
+				About this camera
+			</button>
+		{/if}
 	</p>
 {/each}
+<AboutCameraDialog bind:cameraId={aboutCamera} />
