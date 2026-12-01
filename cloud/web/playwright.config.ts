@@ -27,7 +27,8 @@ export default defineConfig({
 			'npm run build && cd .. && rm -f data/e2e.db* && ' +
 			// SQLX_OFFLINE: compile-time SQL checks use the saved .sqlx/ metadata,
 			// not this (still empty) test database.
-			'export DATABASE_URL=sqlite://data/e2e.db PORT=3001 DEV_LOGIN=1 SQLX_OFFLINE=true && ' +
+			// OPEN_METEO_URL: nothing listens there, so tests never call the real weather service.
+			'export DATABASE_URL=sqlite://data/e2e.db PORT=3001 DEV_LOGIN=1 SQLX_OFFLINE=true OPEN_METEO_URL=http://127.0.0.1:9 && ' +
 			'cargo run --quiet -- create-admin e2e-admin@example.com && ' +
 			// One account per browser project for the email-code test, so parallel
 			// runs don’t read each other’s codes.

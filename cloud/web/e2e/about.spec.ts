@@ -30,7 +30,7 @@ test('an admin writes About text; viewers read it, rendered and sanitized', asyn
 	const preview = page.getByTestId('about-content');
 	await expect(preview.getByRole('heading', { name: 'Our box' })).toBeVisible();
 	await expect(page.getByText('Unsaved changes')).toBeVisible();
-	await page.getByRole('button', { name: 'Save' }).click();
+	await page.getByRole('button', { name: 'Save text' }).click();
 	await expect(page.getByTestId('about-note')).toContainText('Saved.');
 
 	// A viewer's view: the link appears; the pop-up shows the rendered text.
