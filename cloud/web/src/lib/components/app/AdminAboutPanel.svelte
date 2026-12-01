@@ -19,6 +19,7 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import AboutContent from './AboutContent.svelte';
+	import AdminLocationCard from './AdminLocationCard.svelte';
 
 	let cameras = $state<CameraHealth[]>([]);
 	let cameraId = $state<number | null>(null);
@@ -168,6 +169,9 @@
 			{/if}
 		</Card.Content>
 	</Card.Root>
+	{#key cameraId}
+		<AdminLocationCard {cameraId} />
+	{/key}
 {/if}
 
 <Card.Root>
@@ -202,7 +206,7 @@
 			></textarea>
 		</div>
 		<div class="flex items-center gap-3">
-			<Button disabled={busy || !dirty || cameraId === null} onclick={save}>Save</Button>
+			<Button disabled={busy || !dirty || cameraId === null} onclick={save}>Save text</Button>
 			{#if dirty}<span class="text-muted-foreground text-sm">Unsaved changes</span>{/if}
 		</div>
 
