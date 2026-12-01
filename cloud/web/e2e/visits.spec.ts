@@ -18,7 +18,9 @@ test('signed-in people see visits, newest first', async ({ page }, testInfo) => 
 	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
 	const visit = page.getByTestId('visit').filter({ hasText: `Test box ${testInfo.project.name}` });
 	await expect(visit).toBeVisible();
-	await expect(visit).toContainText('30 minutes · bird');
+	// The detector's raw label ("bird", or "cat" for an owl seen from above) isn't shown.
+	await expect(visit).toContainText('30 minutes · animal detected');
+	await expect(visit).not.toContainText('bird');
 	await expect(visit).toContainText('No clips or stills (older ones are removed to save space unless pinned).');
 });
 

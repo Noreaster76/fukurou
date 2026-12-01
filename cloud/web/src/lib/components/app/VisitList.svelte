@@ -116,7 +116,9 @@
 					<span class="text-muted-foreground text-sm">{ago(v.started_at)}</span>
 				</div>
 				<p class="text-muted-foreground text-sm">
-					{v.camera} · {duration(v)}{v.label ? ` · ${v.label}` : ''}
+					<!-- Frigate's label is a guess from a general-purpose model, which
+					     sees an owl from above as a "cat"; say only that it saw an animal. -->
+					{v.camera} · {duration(v)}{v.label ? ' · animal detected' : ''}
 				</p>
 
 				{#if clips.length}
