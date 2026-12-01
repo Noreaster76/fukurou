@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE camera SET about_markdown = ?, about_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),\n                           about_updated_by_user_id = ?\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "0d440bcbe23fdd1e40b376220313fbf795a2a43618dc490d9787d5e51e0d8b27"
+}

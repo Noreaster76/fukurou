@@ -4,6 +4,7 @@
 //! database (running any pending migrations), build the HTTP router, and serve
 //! until asked to stop.
 
+mod about;
 mod admin_users;
 mod alert_settings;
 mod alerts;

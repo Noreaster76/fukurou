@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT object_key FROM camera_photo WHERE id = ? AND camera_id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "object_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "camera_photo",
+            "name": "object_key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "aa78ff9fee73ea22c7ec5f92244b029bf33c61926b6662671c97f5de4b30a818"
+}

@@ -134,6 +134,14 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/visits", get(visits::list))
         .route("/visits/times", get(visits::times))
         .route("/cameras", get(crate::health::list))
+        .route("/cameras/{id}/about", get(crate::about::get))
+        .route("/admin/cameras/{id}/about", post(crate::about::save))
+        .route(
+            "/admin/cameras/{id}/photos",
+            post(crate::about::upload_photo)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::about::MAX_PHOTO_BYTES + 1024)),
+        )
+        .route("/admin/cameras/{id}/photos/{photo_id}/delete", post(crate::about::delete_photo))
         .route("/alerts", get(alert_settings::get).post(alert_settings::set))
         .route("/push/subscribe", post(alert_settings::subscribe))
         .route("/push/unsubscribe", post(alert_settings::unsubscribe))
@@ -1159,5 +1167,64 @@ mod tests {
         // A second check: no second email for the same outage.
         crate::health::check(&state).await.unwrap();
         assert_eq!(mailer.sent_count(), 1);
+    }
+
+    // --- About this camera ----------------------------------------------------
+
+    async fn post_bytes(app: &Router, path: &str, bytes: Vec<u8>, cookie: &str) -> Res {
+        let req = Request::post(path)
+            .header(header::COOKIE, cookie)
+            .header(header::ORIGIN, "http://localhost:3000")
+            .header(header::CONTENT_TYPE, "image/jpeg")
+            .body(Body::from(bytes))
+            .unwrap();
+        send(app, req).await
+    }
+
+    #[sqlx::test]
+    async fn admins_write_about_text_and_add_photos_everyone_reads_it(db: SqlitePool) {
+        let (app, storage, _token) = device_app(db.clone()).await;
+        invite(&db, "boss@example.com", "admin").await;
+        let viewer = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let locked = sign_in_as(&app, "boss@example.com", false).await;
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+        let jpeg = [&[0xFF, 0xD8, 0xFF, 0xE0][..], &[0u8; 2000]].concat();
+
+        assert_eq!(get(&app, "/api/cameras/1/about", None).await.status, StatusCode::UNAUTHORIZED);
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras/1/about", Some(&viewer)).await.body).unwrap();
+        assert_eq!(v["markdown"], "");
+        assert_eq!(v["photos"], json!([]));
+
+        // Viewers can't edit; admins need the passkey check.
+        let text = json!({ "markdown": "A **screech owl** box.\n\n![East side](photo:1)" });
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/about", text.clone(), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/about", text.clone(), Some(&locked)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(post_bytes(&app, "/api/admin/cameras/1/photos", jpeg.clone(), &viewer).await.status, StatusCode::FORBIDDEN);
+
+        let res = post_bytes(&app, "/api/admin/cameras/1/photos", jpeg.clone(), &boss).await;
+        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+        let photo: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        assert_eq!(photo["id"], 1);
+        let key: String = sqlx::query_scalar("SELECT object_key FROM camera_photo").fetch_one(&db).await.unwrap();
+        assert!(key.starts_with("cameras/owl-box/about/") && key.ends_with(".jpg"), "{key}");
+        assert_eq!(storage.size(&key).await.unwrap(), Some(2004));
+        // Not an image (e.g. SVG, which can carry scripts): refused.
+        let svg = b"<svg onload=alert(1)>".to_vec();
+        assert_eq!(post_bytes(&app, "/api/admin/cameras/1/photos", svg, &boss).await.status, StatusCode::BAD_REQUEST);
+
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/about", text, Some(&boss)).await.status, StatusCode::NO_CONTENT);
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras/1/about", Some(&viewer)).await.body).unwrap();
+        assert!(v["markdown"].as_str().unwrap().contains("![East side](photo:1)"));
+        assert_eq!(v["photos"][0]["id"], 1);
+        assert!(v["photos"][0]["url"].as_str().unwrap().contains("about/"));
+        let too_long = json!({ "markdown": "x".repeat(20_001) });
+        assert_eq!(post_json(&app, "/api/admin/cameras/1/about", too_long, Some(&boss)).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(post_json(&app, "/api/admin/cameras/9/about", json!({ "markdown": "" }), Some(&boss)).await.status, StatusCode::NOT_FOUND);
+
+        // Deleting removes it from the bucket too.
+        assert_eq!(post(&app, "/api/admin/cameras/1/photos/1/delete", Some(&boss), Some("http://localhost:3000")).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(storage.size(&key).await.unwrap(), None);
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras/1/about", Some(&viewer)).await.body).unwrap();
+        assert_eq!(v["photos"], json!([]));
     }
 }

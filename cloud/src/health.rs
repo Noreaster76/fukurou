@@ -56,12 +56,19 @@ pub async fn list(State(state): State<AppState>, auth: AuthSession) -> Result<Re
     if auth.user().await.is_none() {
         return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response());
     }
-    let cameras = sqlx::query!("SELECT name, checked_in_at, streaming_at FROM camera ORDER BY name")
+    let cameras = sqlx::query!(
+        r#"SELECT id AS "id!", name, checked_in_at, streaming_at, about_markdown != '' OR EXISTS
+                  (SELECT 1 FROM camera_photo p WHERE p.camera_id = camera.id) AS "has_about!: bool"
+           FROM camera ORDER BY name"#
+    )
         .fetch_all(&state.db)
         .await?;
     let cameras: Vec<_> = cameras
         .into_iter()
-        .map(|c| json!({ "name": c.name, "checked_in_at": c.checked_in_at, "streaming_at": c.streaming_at }))
+        .map(|c| {
+            json!({ "id": c.id, "name": c.name, "checked_in_at": c.checked_in_at, "streaming_at": c.streaming_at,
+                    "has_about": c.has_about })
+        })
         .collect();
     Ok(Json(json!({ "cameras": cameras, "now": Timestamp::now().to_string() })).into_response())
 }
