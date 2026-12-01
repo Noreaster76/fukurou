@@ -133,6 +133,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/me", get(auth::me).post(auth::update_me))
         .route("/visits", get(visits::list))
         .route("/visits/times", get(visits::times))
+        .route("/cameras", get(crate::health::list))
         .route("/alerts", get(alert_settings::get).post(alert_settings::set))
         .route("/push/subscribe", post(alert_settings::subscribe))
         .route("/push/unsubscribe", post(alert_settings::unsubscribe))
@@ -160,6 +161,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/admin/users/{id}/deactivate", post(admin_users::deactivate))
         .route("/admin/users/{id}/reactivate", post(admin_users::reactivate))
         .route("/device/visits", post(device_api::upsert_visit))
+        .route("/device/heartbeat", post(crate::health::heartbeat))
         .route("/device/uploads", post(device_api::upload_url))
         .route("/device/media", post(device_api::register_media));
     if state.dev_login {
@@ -1129,5 +1131,33 @@ mod tests {
         .unwrap();
         let starts: Vec<_> = v["visits"].as_array().unwrap().iter().map(|v| v["started_at"].as_str().unwrap()).collect();
         assert_eq!(starts, ["2026-11-29T18:00:00.000Z", "2026-11-29T12:00:00.000Z"]);
+    }
+
+    #[sqlx::test]
+    async fn the_pi_checks_in_and_admins_hear_about_an_outage_once(db: SqlitePool) {
+        let (app, _, token, mailer) = device_app_with_mailer(db.clone()).await;
+        let admin = signed_in(&app, &db, "boss@example.com", "admin").await;
+        // Not set up yet: no status.
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras", Some(&admin)).await.body).unwrap();
+        assert_eq!(v["cameras"][0]["checked_in_at"], serde_json::Value::Null);
+        assert_eq!(device_post(&app, "/api/device/heartbeat", "fkd_nope", json!({ "streaming": true })).await.0, StatusCode::UNAUTHORIZED);
+
+        // Streaming: both times set.
+        assert_eq!(device_post(&app, "/api/device/heartbeat", &token, json!({ "streaming": true })).await.0, StatusCode::NO_CONTENT);
+        let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras", Some(&admin)).await.body).unwrap();
+        assert!(v["cameras"][0]["streaming_at"].is_string() && v["cameras"][0]["checked_in_at"].is_string());
+        assert!(v["now"].is_string());
+
+        // Video stopped two hours ago; the Pi still checks in.
+        sqlx::query("UPDATE camera SET streaming_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 hours')").execute(&db).await.unwrap();
+        device_post(&app, "/api/device/heartbeat", &token, json!({ "streaming": false })).await;
+        let state = AppState::new(db.clone(), &test_config()).unwrap();
+        let state = AppState { mailer: mailer.clone(), ..state };
+        crate::health::check(&state).await.unwrap();
+        let mail = mailer.last_sent_to(Some("boss@example.com")).unwrap();
+        assert_eq!(mail.subject, "fukurō: Owl box — no video from the camera");
+        // A second check: no second email for the same outage.
+        crate::health::check(&state).await.unwrap();
+        assert_eq!(mailer.sent_count(), 1);
     }
 }

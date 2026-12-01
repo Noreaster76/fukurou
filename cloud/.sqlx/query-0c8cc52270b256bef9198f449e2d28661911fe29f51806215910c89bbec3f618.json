@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE camera SET checked_in_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),\n                           streaming_at = CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE streaming_at END\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0c8cc52270b256bef9198f449e2d28661911fe29f51806215910c89bbec3f618"
+}

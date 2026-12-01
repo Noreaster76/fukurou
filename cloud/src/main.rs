@@ -15,6 +15,7 @@ mod device;
 mod device_api;
 mod email;
 mod email_login;
+mod health;
 mod media;
 mod passkeys;
 mod push;
@@ -99,7 +100,23 @@ async fn main() -> anyhow::Result<()> {
         });
     }
 
-    let app = routes::router(routes::AppState::new(db, &config)?, &config);
+    let state = routes::AppState::new(db, &config)?;
+
+    // Email admins when a camera stops sending video: check every 5 minutes.
+    {
+        let state = state.clone();
+        tokio::spawn(async move {
+            let mut every = tokio::time::interval(Duration::from_secs(300));
+            loop {
+                every.tick().await;
+                if let Err(err) = health::check(&state).await {
+                    tracing::warn!(err = format!("{err:#}"), "camera health check failed; will retry");
+                }
+            }
+        });
+    }
+
+    let app = routes::router(state, &config);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port))
         .await
