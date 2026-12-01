@@ -8,7 +8,8 @@ import { defineConfig } from 'vite';
 // (globalThis.process: this file runs in Node, but the type checker doesn't
 // include Node's types.)
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-const devBucket = env.FUKUROU_DEV_BUCKET_ORIGIN ? [env.FUKUROU_DEV_BUCKET_ORIGIN] : [];
+// (A CSP source like 'http://localhost:7070'; the cast satisfies SvelteKit's types.)
+const devBucket = (env.FUKUROU_DEV_BUCKET_ORIGIN ? [env.FUKUROU_DEV_BUCKET_ORIGIN] : []) as `http://localhost:${number}`[];
 
 export default defineConfig({
 	plugins: [
