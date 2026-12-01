@@ -337,3 +337,10 @@ export async function deleteAboutPhoto(cameraId: number, photoId: number): Promi
 	const res = await postJson<{ error?: string }>(`/api/admin/cameras/${cameraId}/photos/${photoId}/delete`, {});
 	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
 }
+
+/** Rename a camera; returns the new name or an error message. */
+export async function renameCamera(cameraId: number, name: string): Promise<{ name: string } | string> {
+	await ensureStepUp();
+	const res = await postJson<{ name?: string; error?: string }>(`/api/admin/cameras/${cameraId}/name`, { name });
+	return res.ok && res.data.name ? { name: res.data.name } : (res.data.error ?? `failed (${res.status})`);
+}

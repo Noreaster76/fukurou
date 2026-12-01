@@ -6,6 +6,7 @@
 		deleteAboutPhoto,
 		getAbout,
 		getCameras,
+		renameCamera,
 		saveAbout,
 		uploadAboutPhoto,
 		type AboutPhotoInfo,
@@ -15,6 +16,7 @@
 	import { tick } from 'svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Card from '#lib/components/ui/card/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import AboutContent from './AboutContent.svelte';
 
@@ -27,6 +29,34 @@
 	let busy = $state(false);
 	let textarea = $state<HTMLTextAreaElement>();
 	let confirmingDelete = $state<number | null>(null);
+	// The camera's name, as being edited.
+	let name = $state('');
+	const currentName = $derived(cameras.find((c) => c.id === cameraId)?.name ?? '');
+	$effect(() => {
+		name = currentName;
+	});
+	let nameNote = $state<{ text: string; error: boolean } | null>(null);
+
+	async function saveName(event: SubmitEvent) {
+		event.preventDefault();
+		busy = true;
+		nameNote = null;
+		try {
+			const result = await renameCamera(cameraId!, name);
+			if (typeof result === 'string') {
+				nameNote = { text: result, error: true };
+			} else {
+				cameras = cameras.map((c) => (c.id === cameraId ? { ...c, name: result.name } : c));
+				nameNote = { text: 'Renamed. The new name shows everywhere, including alerts and emails.', error: false };
+			}
+		} catch (e) {
+			const cancelled = e instanceof DOMException && e.name === 'NotAllowedError';
+			nameNote = { text: cancelled ? 'Cancelled — changes need a passkey check.' : (e as Error).message, error: true };
+		} finally {
+			busy = false;
+		}
+	}
+
 	// Until the chosen camera's text has loaded, editing would be overwritten.
 	let loading = $state(true);
 	const dirty = $derived(markdown !== saved);
@@ -116,6 +146,29 @@
 		}, 'Photo deleted. Remove it from the text too, if it’s there.');
 	}
 </script>
+
+{#if cameraId !== null}
+	<Card.Root>
+		<Card.Header>
+			<Card.Title>Name</Card.Title>
+			<Card.Description>How the camera is called everywhere: visits, alerts and emails.</Card.Description>
+		</Card.Header>
+		<Card.Content>
+			<form class="flex items-end gap-2" onsubmit={saveName}>
+				<div class="flex flex-1 flex-col gap-1.5">
+					<Label for="camera-name">Camera name</Label>
+					<Input id="camera-name" maxlength={60} bind:value={name} />
+				</div>
+				<Button type="submit" variant="secondary" disabled={busy || !name.trim() || name.trim() === currentName}>
+					Rename
+				</Button>
+			</form>
+			{#if nameNote}
+				<p class={['mt-2 text-sm', nameNote.error && 'text-destructive']} data-testid="rename-note">{nameNote.text}</p>
+			{/if}
+		</Card.Content>
+	</Card.Root>
+{/if}
 
 <Card.Root>
 	<Card.Header>

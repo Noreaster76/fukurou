@@ -19,7 +19,7 @@ test('an admin writes About text; viewers read it, rendered and sanitized', asyn
 	await expect(status.getByRole('button', { name: 'About this camera' })).toHaveCount(0);
 
 	await page.goto('/admin/camera');
-	await page.getByLabel('Camera').selectOption({ label: name });
+	await page.getByLabel('Camera', { exact: true }).selectOption({ label: name });
 	const text = page.getByLabel('Text');
 	await expect(text).toBeEnabled(); // that camera's text has loaded
 	await text.fill(
@@ -57,4 +57,25 @@ test('viewers can’t open the camera editor', async ({ page }, testInfo) => {
 	await expect(page).toHaveURL('/');
 	await page.goto('/admin/camera');
 	await expect(page.getByText('Admins only')).toBeVisible();
+});
+
+test('an admin renames a camera; the new name shows on the Visits page', async ({ page }, testInfo) => {
+	const slug = `e2e-rename-${testInfo.project.name}`;
+	const before = `Rename box ${testInfo.project.name}`;
+	const after = `Owl House ${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', '${before}')`);
+	await page.goto(`/api/auth/dev-login?email=e2e-users-${testInfo.project.name}@example.com&step_up=1`);
+	await expect(page).toHaveURL('/');
+	await page.goto('/admin/camera');
+	await page.getByLabel('Camera', { exact: true }).selectOption({ label: before });
+	const field = page.getByLabel('Camera name');
+	await expect(field).toHaveValue(before);
+	await field.fill(after);
+	await page.getByRole('button', { name: 'Rename' }).click();
+	await expect(page.getByTestId('rename-note')).toContainText('Renamed.');
+	await expect(page.getByLabel('Camera', { exact: true }).locator('option:checked')).toHaveText(after);
+
+	await page.getByRole('link', { name: 'Visits' }).click();
+	await expect(page.getByTestId('camera-status').filter({ hasText: after })).toBeVisible();
+	await expect(page.getByTestId('camera-status').filter({ hasText: before })).toHaveCount(0);
 });
