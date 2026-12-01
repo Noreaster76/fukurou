@@ -5,6 +5,7 @@
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import StillViewer from './StillViewer.svelte';
+	import CameraStatus from './CameraStatus.svelte';
 	import VisitCalendar, { type Range } from './VisitCalendar.svelte';
 
 	// Browsing by date: the chosen day or hour (null: the latest visits).
@@ -86,6 +87,7 @@
 			📅 {browsing ? 'Hide calendar' : 'Browse by date'}
 		</Button>
 	</div>
+	<CameraStatus />
 	<!-- Hidden rather than removed, so it remembers the chosen day. -->
 	<div class="bg-card rounded-xl border p-4" hidden={!browsing}>
 		<VisitCalendar bind:this={calendar} bind:range />

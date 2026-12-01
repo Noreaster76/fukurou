@@ -131,3 +131,31 @@ test('browse visits by date: the calendar marks days with visits, then narrow to
 	await page.getByRole('button', { name: 'Show latest' }).click();
 	await expect(page.getByTestId('visit-filter')).toHaveCount(0);
 });
+
+test('the Visits page says whether each camera is working', async ({ page }, testInfo) => {
+	const slug = `e2e-health-${testInfo.project.name}`;
+	const name = `Health box ${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', '${name}')`);
+	const status = page.getByTestId('camera-status').filter({ hasText: name });
+	const set = (checkedIn: string, streaming: string) =>
+		sql(`UPDATE camera SET checked_in_at = ${checkedIn}, streaming_at = ${streaming} WHERE slug = '${slug}'`);
+	const ago = (m: number) => `strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-${m} minutes')`;
+
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	await expect(status).toContainText('not connected yet');
+
+	set(ago(1), ago(1));
+	await page.reload();
+	await expect(status).toHaveAttribute('data-tone', 'ok');
+	await expect(status).toContainText('camera working');
+
+	set(ago(1), ago(90));
+	await page.reload();
+	await expect(status).toHaveAttribute('data-tone', 'warn');
+	await expect(status).toContainText('no video from the camera since 2 hours ago');
+
+	set(ago(30), ago(30));
+	await page.reload();
+	await expect(status).toHaveAttribute('data-tone', 'down');
+	await expect(status).toContainText('offline — last heard from 30 min ago');
+});

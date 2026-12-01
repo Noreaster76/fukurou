@@ -279,3 +279,13 @@ export async function updateName(name: string): Promise<string | null> {
 	const res = await postJson<{ error?: string }>('/api/me', { name });
 	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
 }
+
+// --- Camera health -----------------------------------------------------------------
+
+export type CameraHealth = { name: string; checked_in_at: string | null; streaming_at: string | null };
+
+export async function getCameras(): Promise<{ cameras: CameraHealth[]; now: string }> {
+	const res = await fetch('/api/cameras');
+	if (!res.ok) throw new Error(`GET /api/cameras failed: ${res.status}`);
+	return res.json();
+}
