@@ -1031,6 +1031,7 @@ mod tests {
         assert_eq!(mail.to, "fan@example.com");
         assert_eq!(mail.subject, "🦉 Activity at Owl box — Sun 9:42 PM");
         assert!(mail.body.contains("http://localhost:3000/#visit-1"), "{}", mail.body);
+        assert!(mail.body.contains("Profile page: http://localhost:3000/profile"), "{}", mail.body);
         // Two more visits within 24 hours are held back, not sent.
         start_visit(&app, &token, "v2").await;
         start_visit(&app, &token, "v3").await;

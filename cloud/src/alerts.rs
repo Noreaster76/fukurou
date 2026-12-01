@@ -115,7 +115,8 @@ async fn send_for_visit(state: &AppState, camera_id: i64, visit_id: i64) -> anyh
                 subject: title.clone(),
                 body: format!(
                     "{body}\n\nSee it: {link}\n\n(You get at most one alert a day per camera. \
-                     Turn alerts off on the fukurō home page.)\n"
+                     Change or turn off alerts on your Profile page: {}/profile)\n",
+                    state.public_url
                 ),
             };
             if let Err(err) = state.mailer.send(email).await {
