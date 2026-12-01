@@ -98,6 +98,7 @@ test('the privacy page is public', async ({ page }) => {
 	await expect(page).toHaveURL('/privacy');
 	await expect(page.getByRole('heading', { name: 'Privacy', level: 1 })).toBeVisible();
 	await expect(page.getByText('send-only permission')).toBeVisible();
+	await expect(page.getByText('encrypted so that it can’t read them')).toBeVisible();
 });
 
 test('the favicon is the owl emoji', async ({ page, request }) => {

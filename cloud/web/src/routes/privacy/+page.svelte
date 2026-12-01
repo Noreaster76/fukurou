@@ -4,7 +4,7 @@
 
 <main class="mx-auto flex max-w-2xl flex-col gap-4 p-4 py-10 leading-relaxed">
 	<h1 class="text-3xl font-semibold tracking-tight">Privacy</h1>
-	<p class="text-muted-foreground text-sm">Last updated 29 November 2026</p>
+	<p class="text-muted-foreground text-sm">Last updated 30 November 2026</p>
 
 	<p>
 		fukurō is a private, invitation-only website for watching a backyard nest-box camera. It is
@@ -16,12 +16,24 @@
 	<ul class="list-disc space-y-1 pl-6">
 		<li>
 			<strong>Your account:</strong> the email address you were invited with, your role, and — if you
-			sign in with Google — your name as Google reports it.
+			sign in with Google — your name as Google reports it. You can set a different display name on
+			your Profile page.
 		</li>
 		<li>
 			<strong>Sign-in activity:</strong> when you first signed in and were last active, plus a session
 			cookie that keeps you signed in. Sign-in codes are stored only in a scrambled (hashed) form and
 			expire after 10 minutes.
+		</li>
+		<li>
+			<strong>Alert settings:</strong> whether you want email and/or notifications for each camera
+			(both off until you turn them on), and when you were last alerted.
+		</li>
+		<li>
+			<strong>Notification addresses:</strong> if you turn on notifications on a device, the
+			address your browser gives for delivering them there (issued by your browser’s maker — Google,
+			Apple, Mozilla or Microsoft) and the keys for encrypting them. Notifications travel through
+			that company’s push service, encrypted so that it can’t read them. Turning notifications off
+			deletes the address.
 		</li>
 		<li>
 			<strong>Nest-box footage:</strong> video clips and still images from the camera, which shows
@@ -44,13 +56,15 @@
 	<h2 class="mt-4 text-xl font-semibold">What we don’t do</h2>
 	<p>
 		No advertising, no analytics or tracking scripts, and no selling or sharing of your
-		information. Data is shared only with the services needed to run the site: Fly.io (hosting)
-		and Google (sign-in and sending email).
+		information. Data is shared only with the services needed to run the site: Fly.io (hosting),
+		Tigris (storage for footage and backups), Google (sign-in and sending email), and — only if
+		you turn on notifications — your browser maker’s push service.
 	</p>
 
 	<h2 class="mt-4 text-xl font-semibold">Removing your data</h2>
 	<p>
-		Ask the person who invited you to remove your account; your access ends immediately, and your
+		You can turn alerts and notifications off at any time on your Profile page. Ask the person who
+		invited you to remove your account; your access ends immediately, and your
 		details can be deleted on request.
 	</p>
 

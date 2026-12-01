@@ -63,5 +63,8 @@
 			</Card.Footer>
 		</Card.Root>
 		<AlertsPanel />
+		<footer class="text-muted-foreground text-center text-xs">
+			<a class="underline" href="/privacy">Privacy: what fukurō stores</a>
+		</footer>
 	</main>
 {/if}
