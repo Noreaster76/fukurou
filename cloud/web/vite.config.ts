@@ -5,7 +5,10 @@ import { defineConfig } from 'vite';
 
 // Local development (cloud/dev.sh) serves media from a bucket on this
 // machine; production builds never set this.
-const devBucket = process.env.FUKUROU_DEV_BUCKET_ORIGIN ? [process.env.FUKUROU_DEV_BUCKET_ORIGIN] : [];
+// (globalThis.process: this file runs in Node, but the type checker doesn't
+// include Node's types.)
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const devBucket = env.FUKUROU_DEV_BUCKET_ORIGIN ? [env.FUKUROU_DEV_BUCKET_ORIGIN] : [];
 
 export default defineConfig({
 	plugins: [
