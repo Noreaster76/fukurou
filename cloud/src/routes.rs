@@ -62,6 +62,8 @@ pub struct AppState {
     pub push: crate::push::Push,
     /// Current weather at cameras' locations (cached).
     pub weather: crate::conditions::Weather,
+    /// Live view: who's watching, and the latest chunks (in memory).
+    pub live: crate::live::LiveHub,
 }
 
 impl AppState {
@@ -94,6 +96,7 @@ impl AppState {
             storage: config.storage.clone(),
             push: crate::push::Push::new(config.vapid_private_key.as_deref(), &config.public_url)?,
             weather: crate::conditions::Weather::new(&config.weather_url)?,
+            live: crate::live::LiveHub::default(),
         })
     }
 
@@ -141,6 +144,15 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/admin/cameras/{id}/about", post(crate::about::save))
         .route("/admin/cameras/{id}/name", post(crate::about::rename))
         .route("/cameras/{id}/conditions", get(crate::conditions::get))
+        .route("/cameras/{id}/live/watch", post(crate::live::watch))
+        .route("/cameras/{id}/live/index.m3u8", get(crate::live::playlist))
+        .route("/cameras/{id}/live/{file}", get(crate::live::segment))
+        .route("/device/live", get(crate::live::device_wait))
+        .route(
+            "/device/live/segment",
+            post(crate::live::device_segment)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::live::MAX_SEGMENT_BYTES)),
+        )
         .route(
             "/admin/cameras/{id}/location",
             get(crate::conditions::get_location).post(crate::conditions::set_location),
@@ -1313,5 +1325,53 @@ mod tests {
         post_json(&app, "/api/admin/cameras/1/location", json!({ "latitude": null, "longitude": null }), Some(&boss)).await;
         let v: serde_json::Value = serde_json::from_str(&get(&app, "/api/cameras/1/conditions", Some(&viewer)).await.body).unwrap();
         assert_eq!(v, json!({ "timezone": "America/New_York", "weather": null }));
+    }
+
+    // --- Live view ---------------------------------------------------------------
+
+    async fn device_request(app: &Router, req: axum::http::request::Builder, token: &str, body: Vec<u8>) -> Res {
+        send(app, req.header(header::AUTHORIZATION, format!("Bearer {token}")).body(Body::from(body)).unwrap()).await
+    }
+
+    #[sqlx::test]
+    async fn a_viewer_asks_the_pi_streams_and_viewers_play_from_memory(db: SqlitePool) {
+        let (app, _, token) = device_app(db.clone()).await;
+        let viewer = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        assert_eq!(post(&app, "/api/cameras/1/live/watch", None, Some("http://localhost:3000")).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(get(&app, "/api/cameras/1/live/index.m3u8", None).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(device_request(&app, Request::get("/api/device/live?wait=0"), "fkd_nope", vec![]).await.status, StatusCode::UNAUTHORIZED);
+
+        // Nobody watching: the Pi's poll says no.
+        let res = device_request(&app, Request::get("/api/device/live?wait=0"), &token, vec![]).await;
+        assert_eq!(res.body, r#"{"wanted":false}"#);
+
+        // A viewer presses "Watch live"; the Pi's (waiting) poll says yes.
+        let poll = {
+            let (app, token) = (app.clone(), token.clone());
+            tokio::spawn(async move { device_request(&app, Request::get("/api/device/live?wait=10"), &token, vec![]).await })
+        };
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let res = post(&app, "/api/cameras/1/live/watch", Some(&viewer), Some("http://localhost:3000")).await;
+        assert!(res.body.contains(r#""status":"starting""#), "{}", res.body);
+        assert_eq!(poll.await.unwrap().body, r#"{"wanted":true}"#);
+        assert_eq!(get(&app, "/api/cameras/1/live/index.m3u8", Some(&viewer)).await.status, StatusCode::NOT_FOUND, "nothing yet");
+
+        // The Pi sends chunks; viewers get a playlist and the chunks.
+        let chunk = |n: u8| vec![0x47, n, 0, 0];
+        for n in 0..3 {
+            let res = device_request(&app, Request::post("/api/device/live/segment?session=s1&duration=2.0"), &token, chunk(n)).await;
+            assert_eq!(res.body, r#"{"wanted":true}"#);
+        }
+        let not_ts = device_request(&app, Request::post("/api/device/live/segment?session=s1&duration=2.0"), &token, b"<html>".to_vec()).await;
+        assert_eq!(not_ts.status, StatusCode::BAD_REQUEST);
+        let res = get(&app, "/api/cameras/1/live/index.m3u8", Some(&viewer)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.headers[header::CONTENT_TYPE], "application/vnd.apple.mpegurl");
+        assert!(res.body.contains("#EXT-X-MEDIA-SEQUENCE:0\n") && res.body.contains("\n2.ts\n"), "{}", res.body);
+        let seg = get(&app, "/api/cameras/1/live/2.ts", Some(&viewer)).await;
+        assert_eq!(seg.status, StatusCode::OK);
+        assert_eq!(seg.headers[header::CONTENT_TYPE], "video/mp2t");
+        assert_eq!(get(&app, "/api/cameras/1/live/2.ts", None).await.status, StatusCode::UNAUTHORIZED);
+        assert!(post(&app, "/api/cameras/1/live/watch", Some(&viewer), Some("http://localhost:3000")).await.body.contains(r#""status":"live""#));
     }
 }

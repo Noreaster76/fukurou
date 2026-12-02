@@ -18,6 +18,7 @@ mod device_api;
 mod email;
 mod email_login;
 mod health;
+mod live;
 mod media;
 mod passkeys;
 mod push;
