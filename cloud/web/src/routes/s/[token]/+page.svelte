@@ -28,12 +28,11 @@
 			return new Date(i.captured_at).toLocaleString();
 		}
 	};
-	const label = { arrival_clip: 'An arrival', departure_clip: 'A departure', still: 'A moment' } as const;
 </script>
 
 <svelte:head>
 	<title>{item && item !== 'loading' ? `${item.camera} · fukurō` : 'fukurō'}</title>
-	<meta name="robots" content="noindex" />
+	<!-- noindex: the server adds it (and the X-Robots-Tag header) for /s/ pages. -->
 </svelte:head>
 
 <main class="mx-auto flex min-h-svh max-w-3xl flex-col gap-4 p-4 py-8">
@@ -47,7 +46,7 @@
 		<p class="text-muted-foreground">Ask the person who sent it for a new one.</p>
 	{:else}
 		<h1 class="text-2xl font-semibold tracking-tight" data-testid="share-title">
-			{label[item.kind]} at {item.camera}
+			{item.title}
 		</h1>
 		<p class="text-muted-foreground">{when(item)}</p>
 		{#if item.content_type.startsWith('video/')}

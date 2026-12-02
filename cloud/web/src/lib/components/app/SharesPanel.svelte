@@ -63,7 +63,7 @@
 						<div class="flex flex-col">
 							<span class="text-sm font-medium">{what[l.kind]} · {l.camera} · {date(l.captured_at)}</span>
 							<span class="text-muted-foreground text-xs">
-								{status(l)} · opened {l.views === 1 ? 'once' : `${l.views} times`}{all ? ` · by ${l.created_by}` : ''}
+								{status(l)}{all ? ` · by ${l.created_by}` : ''}
 							</span>
 						</div>
 						{#if l.active}

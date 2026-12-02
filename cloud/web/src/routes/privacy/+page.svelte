@@ -41,10 +41,10 @@
 			sends Open-Meteo, a free weather service, the location rounded to about 1 km.
 		</li>
 		<li>
-			<strong>Share links:</strong> when you share a clip or still, which item, who made the link,
-			when it expires, and how many times it has been opened. Anyone with a link can view and download
+			<strong>Share links:</strong> when you share a clip or still, which item, who made the link, and
+			when it expires (after 7 days). Opens aren’t tracked. Anyone with a link can view and download
 			that one item, without signing in, until it expires or is turned off; it stops working if its
-			creator loses access.
+			creator loses access. Chat apps may show a preview picture with the link (and may keep it).
 		</li>
 		<li>
 			<strong>Nest-box footage:</strong> video clips and still images from the camera, which shows

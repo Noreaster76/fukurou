@@ -22,7 +22,8 @@ test('share a still: create a link, see it on Profile and Admin, turn it off', a
 	await visit.getByRole('button', { name: /Share/ }).click();
 	const dialog = page.getByTestId('share-dialog');
 	await expect(dialog.getByRole('heading', { name: 'Share this still' })).toBeVisible();
-	await dialog.getByLabel('1 day').check();
+	await expect(dialog).toContainText('for 7 days');
+	await expect(dialog.getByTestId('preview-note')).toContainText('preview picture');
 	await dialog.getByRole('button', { name: 'Create link' }).click();
 	const link = dialog.getByLabel('Share link');
 	await expect(link).toHaveValue(/\/s\/[A-Za-z0-9]{22}$/);
@@ -35,6 +36,7 @@ test('share a still: create a link, see it on Profile and Admin, turn it off', a
 	await stranger.route('**/api/share/*', (route) =>
 		route.fulfill({
 			json: {
+				title: `A moment at ${name}`,
 				kind: 'still',
 				content_type: 'image/jpeg',
 				captured_at: '2096-06-01T12:00:02.000Z',

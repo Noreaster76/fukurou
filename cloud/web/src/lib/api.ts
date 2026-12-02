@@ -400,14 +400,13 @@ export type ShareLink = {
 	created_at: string;
 	expires_at: string;
 	revoked_at: string | null;
-	views: number;
-	last_viewed_at: string | null;
 	active: boolean;
 	created_by: string;
 };
 
-export async function createShare(mediaId: number, days: number): Promise<{ id: number; url: string; expires_at: string } | string> {
-	const res = await postJson<{ id: number; url: string; expires_at: string; error?: string }>(`/api/media/${mediaId}/share`, { days });
+/** Make a 7-day share link; returns it or an error message. */
+export async function createShare(mediaId: number): Promise<{ id: number; url: string; expires_at: string } | string> {
+	const res = await postJson<{ id: number; url: string; expires_at: string; error?: string }>(`/api/media/${mediaId}/share`, {});
 	return res.ok ? res.data : (res.data.error ?? `failed (${res.status})`);
 }
 
@@ -423,6 +422,7 @@ export async function revokeShare(id: number): Promise<string | null> {
 }
 
 export type SharedItem = {
+	title: string;
 	kind: ShareLink['kind'];
 	content_type: string;
 	captured_at: string;

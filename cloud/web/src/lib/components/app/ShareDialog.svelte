@@ -1,13 +1,12 @@
 <script lang="ts">
-	// "Share" for one clip or still: pick how long the link lasts, create it,
-	// then copy it or hand it to the phone's share sheet.
+	// "Share" for one clip or still: create a 7-day link, then copy it or hand
+	// it to the phone's share sheet.
 	import { createShare, type VisitMedia } from '#lib/api.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 
 	let { media = $bindable<VisitMedia | null>(null), camera = '' }: { media?: VisitMedia | null; camera?: string } = $props();
 
 	let dialog = $state<HTMLDialogElement>();
-	let days = $state(7);
 	let link = $state<{ url: string; expires_at: string } | null>(null);
 	let note = $state<string | null>(null);
 	let busy = $state(false);
@@ -19,7 +18,6 @@
 		if (media && !dialog.open) {
 			link = null;
 			note = null;
-			days = 7;
 			dialog.showModal();
 		} else if (!media && dialog.open) {
 			dialog.close();
@@ -29,7 +27,7 @@
 	async function create() {
 		busy = true;
 		note = null;
-		const result = await createShare(media!.id, days);
+		const result = await createShare(media!.id);
 		busy = false;
 		if (typeof result === 'string') note = result;
 		else link = result;
@@ -70,18 +68,13 @@
 		<h2 id="share-title" class="text-lg font-semibold">Share this {what}</h2>
 		{#if !link}
 			<p class="text-muted-foreground text-sm">
-				Anyone with the link can watch and download it — no sign-in needed — until it expires. You can turn it off at
-				any time on your Profile page.
+				Anyone with the link can watch and download it — no sign-in needed — for 7 days. You can turn it off sooner
+				on your Profile page.
 			</p>
-			<fieldset class="flex flex-col gap-2">
-				<legend class="mb-1 text-sm font-medium">Link works for</legend>
-				{#each [[1, '1 day'], [7, '7 days'], [30, '30 days']] as [value, label] (value)}
-					<label class="flex items-center gap-2 text-sm">
-						<input type="radio" name="share-days" value={value} bind:group={days} />
-						{label}
-					</label>
-				{/each}
-			</fieldset>
+			<p class="text-muted-foreground text-sm" data-testid="preview-note">
+				Chats may show a preview picture with the link. A preview that’s already been shown stays, even after the
+				link is turned off.
+			</p>
 			<div class="flex gap-2">
 				<Button disabled={busy} onclick={create}>Create link</Button>
 				<Button variant="ghost" onclick={() => dialog?.close()}>Cancel</Button>
