@@ -388,3 +388,56 @@ export async function watchLive(cameraId: number): Promise<{ status: 'starting' 
 	if (!res.ok) throw new Error(`starting live view failed (${res.status})`);
 	return res.data;
 }
+
+// --- Share links ---------------------------------------------------------------------
+
+export type ShareLink = {
+	id: number;
+	media_id: number;
+	kind: 'arrival_clip' | 'departure_clip' | 'still';
+	captured_at: string;
+	camera: string;
+	created_at: string;
+	expires_at: string;
+	revoked_at: string | null;
+	views: number;
+	last_viewed_at: string | null;
+	active: boolean;
+	created_by: string;
+};
+
+export async function createShare(mediaId: number, days: number): Promise<{ id: number; url: string; expires_at: string } | string> {
+	const res = await postJson<{ id: number; url: string; expires_at: string; error?: string }>(`/api/media/${mediaId}/share`, { days });
+	return res.ok ? res.data : (res.data.error ?? `failed (${res.status})`);
+}
+
+export async function listShares(all = false): Promise<ShareLink[]> {
+	const res = await fetch(all ? '/api/admin/shares' : '/api/shares');
+	if (!res.ok) throw new Error(`loading share links failed (${res.status})`);
+	return (await res.json()).links;
+}
+
+export async function revokeShare(id: number): Promise<string | null> {
+	const res = await postJson<{ error?: string }>(`/api/shares/${id}/revoke`, {});
+	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
+}
+
+export type SharedItem = {
+	kind: ShareLink['kind'];
+	content_type: string;
+	captured_at: string;
+	timezone: string;
+	camera: string;
+	expires_at: string;
+	url: string;
+	download_url: string;
+	filename: string;
+};
+
+/** What a share link shows; null if it has expired or been turned off. */
+export async function openShare(token: string): Promise<SharedItem | null> {
+	const res = await fetch(`/api/share/${encodeURIComponent(token)}`);
+	if (res.status === 404) return null;
+	if (!res.ok) throw new Error(`loading the shared item failed (${res.status})`);
+	return res.json();
+}

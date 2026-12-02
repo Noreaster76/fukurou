@@ -7,6 +7,11 @@
 	import StillViewer from './StillViewer.svelte';
 	import CameraStatus from './CameraStatus.svelte';
 	import LiveView from './LiveView.svelte';
+	import ShareDialog from './ShareDialog.svelte';
+
+	// The clip or still being shared (and its camera's name).
+	let sharing = $state<VisitMedia | null>(null);
+	let sharingCamera = $state('');
 
 	// Live view: one button beside "Browse by date", the player below. (One
 	// camera per site for now; the layout can change if that does.)
@@ -96,6 +101,20 @@
 	</button>
 {/snippet}
 
+{#snippet share(m: VisitMedia, camera: string)}
+	<button
+		type="button"
+		class="hover:bg-muted rounded px-1.5 py-0.5 text-xs"
+		title="Make a link anyone can open"
+		onclick={() => {
+			sharingCamera = camera;
+			sharing = m;
+		}}
+	>
+		🔗 Share
+	</button>
+{/snippet}
+
 <section class="flex flex-col gap-3" aria-label="Visits">
 	<div class="flex items-center justify-between gap-2">
 		<h2 class="text-lg font-semibold">Visits</h2>
@@ -166,7 +185,7 @@
 								</video>
 								<figcaption class="text-muted-foreground flex items-center justify-between text-xs">
 									{clipLabel[c.kind]}
-									{@render pin(c)}
+									<span class="flex gap-1">{@render share(c, v.camera)}{@render pin(c)}</span>
 								</figcaption>
 							</figure>
 						{/each}
@@ -190,7 +209,7 @@
 										loading="lazy"
 									/>
 								</button>
-								{@render pin(s)}
+								<span class="flex gap-1">{@render pin(s)}{@render share(s, v.camera)}</span>
 							</figure>
 						{/each}
 					</div>
@@ -205,6 +224,7 @@
 	</ul>
 
 	<StillViewer stills={viewing.stills} bind:index={viewing.index} />
+	<ShareDialog bind:media={sharing} camera={sharingCamera} />
 
 	{#if nextBefore}
 		<Button variant="outline" disabled={loading} onclick={() => load(nextBefore!)}>Show older visits</Button>
