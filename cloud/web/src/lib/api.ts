@@ -379,3 +379,12 @@ export async function setLocation(
 	});
 	return res.ok ? res.data : (res.data.error ?? `failed (${res.status})`);
 }
+
+// --- Live view -----------------------------------------------------------------------
+
+/** Ask for (or keep) the live stream; "live" once chunks are flowing. */
+export async function watchLive(cameraId: number): Promise<{ status: 'starting' | 'live'; playlist: string }> {
+	const res = await postJson<{ status: 'starting' | 'live'; playlist: string }>(`/api/cameras/${cameraId}/live/watch`, {});
+	if (!res.ok) throw new Error(`starting live view failed (${res.status})`);
+	return res.data;
+}
