@@ -97,6 +97,19 @@ visit (`/#visit-N`) and need a sign-in. Push uses Web Push with a VAPID key
 major push services. On iPhone/iPad, notifications work once fukurō is added
 to the Home Screen (the site is an installable web app).
 
+## Live view
+
+**Watch live** on the Visits page asks the Pi to stream. The Pi's relay
+keeps a long poll open to this app (`GET /api/device/live`, outbound like
+everything else), so it hears at once. It runs ffmpeg on Frigate's restream
+— video copied as is (the camera sends a keyframe every 2 s), audio
+converted to AAC — and uploads 2-second MPEG-TS chunks. This app keeps only
+the last six in memory (nothing is recorded or stored) and serves them as
+HLS to signed-in viewers: hls.js, or natively on iPhone. Viewers renew
+their interest every 15 s; about 45 s after the last one leaves, the relay
+stops. Delay: roughly 5–10 s. Locally, `dev.sh` runs the relay with a
+test pattern (`RELAY_LIVE_SOURCE=lavfi:…`) in place of a camera.
+
 ## Camera health
 
 The Pi's relay checks in every minute, saying whether Frigate is receiving
