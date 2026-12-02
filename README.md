@@ -9,6 +9,10 @@ The camera is a rebranded **Xiongmai ("XM") Sofia-firmware** device. It exposes
 standard local protocols, so [Frigate](https://docs.frigate.video/) can ingest
 it directly — no cloud/app dependency.
 
+<p align="center">
+  <img src="docs/screenshot-visits.png" alt="fukurō's Visits page in dark mode: Watch live and Browse by date buttons, the camera's status, and a visit with its arrival clip and a still, each with Share and Pin" width="480">
+</p>
+
 ## Camera facts
 
 | | |
