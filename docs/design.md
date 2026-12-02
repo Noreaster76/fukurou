@@ -392,6 +392,12 @@ Rust work adds to phase 1 (sign-in glue) and phase 2 (admin screens).
   camera's burned-in clock.
 
 **Done**
+- Live view (2026-12-02): Watch live on Visits; the Pi long-polls, streams
+  2-second chunks (video copied, audio to AAC) while anyone watches; the
+  server relays them from memory as HLS (nothing recorded); ~5–10 s delay;
+  stops ~45 s after the last viewer. Also shipped since 11-30: About this
+  camera (Markdown + photos), camera rename, local time/weather (Open-Meteo)
+  with moon phases, local dev environment (cloud/dev.sh).
 - Ready-to-share pass (2026-11-30): alert emails link to Profile; privacy
   page covers notifications/push services, alert settings, display names
   and Tigris; visits say "animal detected" instead of the raw label (the
