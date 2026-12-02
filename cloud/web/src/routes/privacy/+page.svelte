@@ -4,7 +4,7 @@
 
 <main class="mx-auto flex max-w-2xl flex-col gap-4 p-4 py-10 leading-relaxed">
 	<h1 class="text-3xl font-semibold tracking-tight">Privacy</h1>
-	<p class="text-muted-foreground text-sm">Last updated 1 December 2026</p>
+	<p class="text-muted-foreground text-sm">Last updated 2 December 2026</p>
 
 	<p>
 		fukurō is a private, invitation-only website for watching a backyard nest-box camera. It is
@@ -39,6 +39,12 @@
 			<strong>The camera’s location:</strong> if the owner sets it, for showing the camera’s local time
 			and weather. Only admins see the coordinates. To get the weather, this site (never your browser)
 			sends Open-Meteo, a free weather service, the location rounded to about 1 km.
+		</li>
+		<li>
+			<strong>Share links:</strong> when you share a clip or still, which item, who made the link,
+			when it expires, and how many times it has been opened. Anyone with a link can view and download
+			that one item, without signing in, until it expires or is turned off; it stops working if its
+			creator loses access.
 		</li>
 		<li>
 			<strong>Nest-box footage:</strong> video clips and still images from the camera, which shows
