@@ -6,7 +6,7 @@
 #   - the Pi's relay, for live view, streaming a test pattern (needs ffmpeg)
 #
 # Usage:  cloud/dev.sh [--seed [image.jpg…]]
-#   --seed   add a sample camera and visits (photos become stills)
+#   --seed   add a sample camera and visits (JPEGs become stills, an MP4 clips)
 # Stop with Ctrl-C. Production is never touched.
 set -euo pipefail
 cd "$(dirname "$0")"

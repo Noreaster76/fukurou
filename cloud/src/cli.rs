@@ -80,7 +80,8 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
             Ok(())
         }
         // Local development only: a camera and sample visits (spread over the
-        // past two weeks, for the calendar), with the given JPEGs as stills.
+        // past two weeks, for the calendar), with the given JPEGs as stills
+        // and MP4s as arrival clips.
         [cmd, images @ ..] if cmd == "dev-seed" => {
             ensure!(std::env::var("APP_ENV").as_deref() != Ok("production"), "dev-seed is for local development only");
             let storage = crate::storage::Storage::from_env()?;
@@ -90,7 +91,7 @@ pub async fn run(db: &SqlitePool, args: &[String]) -> anyhow::Result<()> {
         _ => bail!(
             "usage: fukurou-cloud [create-admin <email> | reset-passkeys <email> | \
              create-camera <slug> <name…> | issue-device-token <slug> | revoke-device-tokens <slug> | \
-             generate-vapid-key | list-visits | delete-visits <id…> | dev-seed [image.jpg…]]"
+             generate-vapid-key | list-visits | delete-visits <id…> | dev-seed [image.jpg… clip.mp4]]"
         ),
     }
 }
@@ -167,16 +168,22 @@ async fn dev_seed(db: &SqlitePool, storage: Option<&crate::storage::Storage>, im
         .fetch_one(db)
         .await?;
         visits += 1;
-        if let (Some(storage), Some(path)) = (storage, images.get(i % images.len().max(1))) {
+        let jpegs: Vec<_> = images.iter().filter(|p| !p.ends_with(".mp4")).collect();
+        let clips: Vec<_> = images.iter().filter(|p| p.ends_with(".mp4")).collect();
+        let picks = [(jpegs.get(i % jpegs.len().max(1)), "still", "image/jpeg", "jpg"), (clips.first(), "arrival_clip", "video/mp4", "mp4")];
+        for (path, kind, content_type, ext) in picks {
+            let (Some(storage), Some(path)) = (storage, path) else { continue };
             let bytes = std::fs::read(path)?;
-            let object_key = format!("cameras/owl-box/visits/{visit_id}/still-dev{i}.jpg");
+            let object_key = format!("cameras/owl-box/visits/{visit_id}/{kind}-dev{i}.{ext}");
             let size = bytes.len() as i64;
-            storage.put(&object_key, bytes, "image/jpeg").await?;
+            storage.put(&object_key, bytes, content_type).await?;
             sqlx::query!(
                 "INSERT INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)
-                 VALUES (?, 'still', ?, 'image/jpeg', ?, ?) ON CONFLICT (object_key) DO NOTHING",
+                 VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (object_key) DO NOTHING",
                 visit_id,
+                kind,
                 object_key,
+                content_type,
                 size,
                 start
             )
@@ -185,7 +192,7 @@ async fn dev_seed(db: &SqlitePool, storage: Option<&crate::storage::Storage>, im
             stills += 1;
         }
     }
-    Ok(format!("seeded camera \"Owl box\" with {visits} visits and {stills} stills"))
+    Ok(format!("seeded camera \"Owl box\" with {visits} visits and {stills} stills/clips"))
 }
 
 fn format_ms(t: jiff::Timestamp) -> String {
