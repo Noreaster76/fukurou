@@ -14,25 +14,26 @@ test('the theme follows the device, or a choice that sticks', async ({ page }, t
 	await expect.poll(() => isDark(page)).toBe(false);
 
 	await page.goto('/profile');
-	const choices = page.getByRole('radiogroup', { name: 'Theme' });
-	await expect(choices.getByRole('radio', { name: 'Match this device' })).toHaveAttribute('aria-checked', 'true');
-	await choices.getByRole('radio', { name: 'Dark' }).click();
+	const choices = page.getByRole('group', { name: 'Theme' });
+	await expect(choices.getByRole('radio', { name: /Match this device/ })).toBeChecked();
+	await expect(choices).toContainText('Follows this phone or computer’s own setting');
+	await choices.getByRole('radio', { name: /Always dark/ }).click();
 	expect(await isDark(page)).toBe(true);
 
 	// Sticks across reloads, from the first paint (set before any app code).
 	await page.reload();
 	expect(await isDark(page)).toBe(true);
-	await expect(choices.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true');
+	await expect(choices.getByRole('radio', { name: /Always dark/ })).toBeChecked();
 	// …and wins over the device.
 	await page.emulateMedia({ colorScheme: 'light' });
 	expect(await isDark(page)).toBe(true);
 
-	await choices.getByRole('radio', { name: 'Light' }).click();
+	await choices.getByRole('radio', { name: /Always light/ }).click();
 	await page.emulateMedia({ colorScheme: 'dark' });
 	expect(await isDark(page)).toBe(false);
 
 	// Back to following the device.
-	await choices.getByRole('radio', { name: 'Match this device' }).click();
+	await choices.getByRole('radio', { name: /Match this device/ }).click();
 	expect(await isDark(page)).toBe(true);
 });
 
