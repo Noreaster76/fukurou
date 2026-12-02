@@ -43,13 +43,23 @@ test('Watch live: the Pi is asked, chunks flow, and the player loads them', asyn
 	sql(`INSERT OR IGNORE INTO device_token (camera_id, token_hash) SELECT id, '${hash}' FROM camera WHERE slug = '${slug}'`);
 	const device = { Authorization: `Bearer ${token}` };
 
+	// The page offers live view for one camera; make it this test's camera
+	// (the shared test database has others).
+	await page.route('**/api/cameras', async (route) => {
+		const res = await route.fetch();
+		const body = await res.json();
+		body.cameras = body.cameras.filter((c: { name: string }) => c.name === name);
+		await route.fulfill({ response: res, json: body });
+	});
 	await page.goto(`/api/auth/dev-login?email=e2e-users-${testInfo.project.name}@example.com`);
-	const live = page.getByTestId('live-view').filter({ hasText: name });
-	await expect(live).toHaveAttribute('data-phase', 'idle');
+	const watch = page.getByRole('button', { name: 'Watch live' });
+	const live = page.getByTestId('live-view');
+	await expect(watch).toBeVisible();
+	await expect(live).toHaveCount(0);
 
 	// The Pi is waiting; pressing "Watch live" wakes it.
 	const wanted = request.get('/api/device/live?wait=10', { headers: device });
-	await live.getByRole('button', { name: 'Watch live' }).click();
+	await watch.click();
 	expect(await (await wanted).json()).toEqual({ wanted: true });
 	await expect(live.getByTestId('live-note')).toContainText('Connecting to the camera');
 
@@ -60,10 +70,11 @@ test('Watch live: the Pi is asked, chunks flow, and the player loads them', asyn
 		expect(await res.json()).toEqual({ wanted: true });
 	}
 	await expect(live).toHaveAttribute('data-phase', 'live');
-	await expect(live.getByTestId('live-note')).toContainText('5–10 seconds behind');
+	await expect(live.getByTestId('live-note')).toContainText('5–10 seconds');
 	await segmentRequest;
 
 	// Stop: back to the button.
-	await live.getByRole('button', { name: 'Stop' }).click();
-	await expect(live).toHaveAttribute('data-phase', 'idle');
+	await page.getByRole('button', { name: 'Stop live' }).click();
+	await expect(live).toHaveCount(0);
+	await expect(watch).toBeVisible();
 });

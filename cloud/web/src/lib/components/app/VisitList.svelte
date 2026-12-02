@@ -1,11 +1,27 @@
 <script lang="ts">
 	// Nest-box visits, newest first: when, how long, what was seen, plus the
 	// arrival/departure clips and stills (straight from the bucket).
-	import { listVisits, setPinned, type Visit, type VisitMedia } from '#lib/api.js';
+	import { getCameras, listVisits, setPinned, type CameraHealth, type Visit, type VisitMedia } from '#lib/api.js';
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import StillViewer from './StillViewer.svelte';
 	import CameraStatus from './CameraStatus.svelte';
+	import LiveView from './LiveView.svelte';
+
+	// Live view: one button beside "Browse by date", the player below. (One
+	// camera per site for now; the layout can change if that does.)
+	let liveCamera = $state<CameraHealth | null>(null);
+	let livePhase = $state<'idle' | 'starting' | 'live' | 'stuck'>('idle');
+	let livePlayer = $state<{ start: () => Promise<void>; stop: () => void }>();
+	$effect(() => {
+		getCameras()
+			.then((r) => (liveCamera = r.cameras.find((c) => c.checked_in_at) ?? null))
+			.catch(() => {});
+	});
+	function toggleLive() {
+		if (livePhase === 'idle') livePlayer?.start();
+		else livePlayer?.stop();
+	}
 	import VisitCalendar, { type Range } from './VisitCalendar.svelte';
 
 	// Browsing by date: the chosen day or hour (null: the latest visits).
@@ -83,10 +99,20 @@
 <section class="flex flex-col gap-3" aria-label="Visits">
 	<div class="flex items-center justify-between gap-2">
 		<h2 class="text-lg font-semibold">Visits</h2>
-		<Button variant="outline" size="sm" aria-expanded={browsing} onclick={() => (browsing = !browsing)}>
-			📅 {browsing ? 'Hide calendar' : 'Browse by date'}
-		</Button>
+		<div class="flex flex-wrap justify-end gap-2">
+			{#if liveCamera}
+				<Button variant={livePhase === 'idle' ? 'outline' : 'secondary'} size="sm" onclick={toggleLive}>
+					{livePhase === 'idle' ? '▶ Watch live' : '■ Stop live'}
+				</Button>
+			{/if}
+			<Button variant="outline" size="sm" aria-expanded={browsing} onclick={() => (browsing = !browsing)}>
+				📅 {browsing ? 'Hide calendar' : 'Browse by date'}
+			</Button>
+		</div>
 	</div>
+	{#if liveCamera}
+		<LiveView cameraId={liveCamera.id} bind:phase={livePhase} bind:this={livePlayer} />
+	{/if}
 	<CameraStatus />
 	<!-- Hidden rather than removed, so it remembers the chosen day. -->
 	<div class="bg-card rounded-xl border p-4" hidden={!browsing}>

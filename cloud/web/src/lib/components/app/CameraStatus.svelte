@@ -3,7 +3,6 @@
 	// mistaken for "the owl is away" when really the camera is down.
 	import { getCameras, type CameraHealth } from '#lib/api.js';
 	import AboutCameraDialog from './AboutCameraDialog.svelte';
-	import LiveView from './LiveView.svelte';
 
 	// The camera whose "About" pop-up is open.
 	let aboutCamera = $state<number | null>(null);
@@ -64,6 +63,3 @@
 	</p>
 {/each}
 <AboutCameraDialog bind:cameraId={aboutCamera} />
-{#each cameras.filter((c) => c.checked_in_at) as c (c.id)}
-	<LiveView cameraId={c.id} cameraName={c.name} />
-{/each}

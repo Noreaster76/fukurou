@@ -6,19 +6,16 @@
 	// natively on iPhone.
 	import { onDestroy } from 'svelte';
 	import { watchLive } from '#lib/api.js';
-	import { Button } from '#lib/components/ui/button/index.js';
 	import type Hls from 'hls.js';
 
-	let { cameraId, cameraName }: { cameraId: number; cameraName: string } = $props();
-
 	type Phase = 'idle' | 'starting' | 'live' | 'stuck';
-	let phase = $state<Phase>('idle');
+	let { cameraId, phase = $bindable<Phase>('idle') }: { cameraId: number; phase?: Phase } = $props();
 	let video = $state<HTMLVideoElement>();
 	let hls: Hls | null = null;
 	let keepAlive: ReturnType<typeof setInterval> | null = null;
 	let startedAt = 0;
 
-	async function start() {
+	export async function start() {
 		phase = 'starting';
 		startedAt = Date.now();
 		await ping();
@@ -63,7 +60,7 @@
 		el.play().catch(() => {});
 	}
 
-	function stop() {
+	export function stop() {
 		if (keepAlive) clearInterval(keepAlive);
 		keepAlive = null;
 		hls?.destroy();
@@ -85,19 +82,8 @@
 
 <svelte:document {onvisibilitychange} />
 
-<div class="bg-card flex flex-col gap-3 rounded-xl border p-4" data-testid="live-view" data-phase={phase}>
-	<div class="flex items-center justify-between gap-2">
-		<span class="font-medium">
-			{#if phase === 'live'}<span class="mr-1 inline-block size-2 rounded-full bg-red-500 align-middle"></span>{/if}
-			Live: {cameraName}
-		</span>
-		{#if phase === 'idle'}
-			<Button size="sm" onclick={start}>▶ Watch live</Button>
-		{:else}
-			<Button size="sm" variant="outline" onclick={stop}>Stop</Button>
-		{/if}
-	</div>
-	{#if phase !== 'idle'}
+{#if phase !== 'idle'}
+	<div class="flex flex-col gap-2" data-testid="live-view" data-phase={phase}>
 		<!-- svelte-ignore a11y_media_has_caption -->
 		<video
 			bind:this={video}
@@ -113,8 +99,9 @@
 			{:else if phase === 'stuck'}
 				The camera isn’t sending video right now. Still trying…
 			{:else}
-				About 5–10 seconds behind real time. Sound is off — unmute in the player to listen.
+				<span class="mr-1 inline-block size-2 rounded-full bg-red-500 align-middle"></span>Live, about 5–10 seconds
+				behind. Sound is off — unmute in the player to listen.
 			{/if}
 		</p>
-	{/if}
-</div>
+	</div>
+{/if}
