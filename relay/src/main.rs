@@ -12,6 +12,7 @@
 
 mod cloud;
 mod frigate;
+mod live;
 mod tracker;
 
 use std::collections::VecDeque;
@@ -71,6 +72,11 @@ struct Config {
     poll: Duration,
     min_motion: i64,
     start_motion: i64,
+    /// Live view's ffmpeg input (RELAY_LIVE_SOURCE; "off" disables it).
+    live_source: String,
+    /// Watch Frigate's recordings for visits (RELAY_RECORDINGS=0 turns it off,
+    /// e.g. for developing live view without a camera).
+    recordings: bool,
 }
 
 fn env(key: &str) -> anyhow::Result<String> {
@@ -91,6 +97,8 @@ impl Config {
             // (insects, infrared noise) under 10.
             min_motion: std::env::var("RELAY_MIN_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(10),
             start_motion: std::env::var("RELAY_START_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(50),
+            live_source: std::env::var("RELAY_LIVE_SOURCE").unwrap_or_else(|_| "rtsp://frigate:8554/owl_box_main".into()),
+            recordings: std::env::var("RELAY_RECORDINGS").as_deref() != Ok("0"),
         })
     }
 }
@@ -165,6 +173,13 @@ async fn main() -> anyhow::Result<()> {
 
     // Check in with the cloud app about once a minute (camera health).
     let mut last_heartbeat: Option<tokio::time::Instant> = None;
+    // Live view runs alongside, on its own connection.
+    if config.live_source != "off" {
+        let live_cloud = std::sync::Arc::new(Cloud::new(&config.cloud_url, &config.token)?);
+        tokio::spawn(live::run(live_cloud, config.live_source.clone()));
+        tracing::info!(source = config.live_source, "live view ready");
+    }
+
     let mut tick = tokio::time::interval(config.poll);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -173,6 +188,9 @@ async fn main() -> anyhow::Result<()> {
             _ = tick.tick() => {}
             _ = sigterm.recv() => break,
             _ = tokio::signal::ctrl_c() => break,
+        }
+        if !config.recordings {
+            continue;
         }
         if let Err(err) = poll_once(&frigate, &settings, &mut state).await {
             tracing::warn!(err = format!("{err:#}"), "couldn't read from Frigate; will retry");

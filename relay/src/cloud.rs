@@ -66,6 +66,44 @@ impl Cloud {
         Ok(body)
     }
 
+    /// Live view: wait (up to `wait_secs`) until a viewer wants to watch.
+    pub async fn live_wanted(&self, wait_secs: u64) -> anyhow::Result<bool> {
+        let path = format!("/api/device/live?wait={wait_secs}");
+        let res = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(wait_secs + 15))
+            .send()
+            .await
+            .with_context(|| format!("GET {path}"))?;
+        if !res.status().is_success() {
+            bail!("cloud answered {} to GET {path}", res.status());
+        }
+        let body: Value = res.json().await?;
+        Ok(body["wanted"].as_bool().unwrap_or(false))
+    }
+
+    /// Live view: upload one chunk; returns whether anyone still watches.
+    pub async fn live_segment(&self, session: &str, duration: f64, bytes: Vec<u8>) -> anyhow::Result<bool> {
+        let path = format!("/api/device/live/segment?session={session}&duration={duration:.3}");
+        let res = self
+            .http
+            .post(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .header("content-type", "video/mp2t")
+            .timeout(Duration::from_secs(20))
+            .body(bytes)
+            .send()
+            .await
+            .context("uploading a live chunk")?;
+        if !res.status().is_success() {
+            bail!("cloud answered {} to a live chunk", res.status());
+        }
+        let body: Value = res.json().await?;
+        Ok(body["wanted"].as_bool().unwrap_or(false))
+    }
+
     /// "Still here", and whether the camera's video is coming through.
     pub async fn heartbeat(&self, streaming: bool) -> anyhow::Result<()> {
         self.post("/api/device/heartbeat", json!({ "streaming": streaming })).await?;
