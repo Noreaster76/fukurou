@@ -9,6 +9,7 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import AlertsPanel from '#lib/components/app/AlertsPanel.svelte';
 	import SharesPanel from '#lib/components/app/SharesPanel.svelte';
+	import AppearanceCard from '#lib/components/app/AppearanceCard.svelte';
 
 	const me = $derived(page.data.me);
 	let name = $state('');
@@ -65,6 +66,7 @@
 		</Card.Root>
 		<AlertsPanel />
 		<SharesPanel />
+		<AppearanceCard />
 		<footer class="text-muted-foreground text-center text-xs">
 			<a class="underline" href="/privacy">Privacy: what fukurō stores</a>
 		</footer>
