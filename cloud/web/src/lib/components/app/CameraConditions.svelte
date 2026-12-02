@@ -43,7 +43,7 @@
 	const weather = $derived(
 		conditions?.weather
 			? {
-					...describeWeather(conditions.weather.weather_code, conditions.weather.is_day),
+					...describeWeather(conditions.weather.weather_code, conditions.weather.is_day, now),
 					temperature: formatTemperature(conditions.weather.temperature_c)
 				}
 			: null
@@ -55,7 +55,11 @@
 		<span>🕘 <span class="text-foreground">{time}</span> at the camera</span>
 		{#if weather}
 			<span>
-				<span aria-hidden="true">{weather.icon}</span>
+				{#if weather.iconLabel}
+					<span role="img" aria-label={weather.iconLabel} title={weather.iconLabel}>{weather.icon}</span>
+				{:else}
+					<span aria-hidden="true">{weather.icon}</span>
+				{/if}
 				<span class="text-foreground">{weather.temperature}</span>{weather.text ? `, ${weather.text}` : ''}
 			</span>
 		{/if}

@@ -61,3 +61,31 @@ test('an admin sets the camera location; viewers see its time and weather in the
 	await expect(page.getByTestId('location-note')).toContainText('Location removed.');
 	await expect(page.getByLabel('Latitude')).toHaveValue('');
 });
+
+test('a clear night shows the moon’s actual phase; a clear day shows the sun', async ({ page }, testInfo) => {
+	const slug = `e2e-moon-${testInfo.project.name}`;
+	const name = `Moon box ${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name, latitude, longitude) VALUES ('${slug}', '${name}', 40.78, -73.97)`);
+	const id = String(sql(`SELECT id FROM camera WHERE slug = '${slug}'`)).trim();
+	let isDay = false;
+	await page.route(`**/api/cameras/${id}/conditions`, (route) =>
+		route.fulfill({ json: { timezone: 'America/New_York', weather: { temperature_c: -2, weather_code: 0, is_day: isDay } } })
+	);
+	// The total lunar eclipse of 14 March 2025: a full moon.
+	await page.clock.setFixedTime(new Date('2025-03-14T06:55:00Z'));
+	await page.goto(`/api/auth/dev-login?email=e2e-users-${testInfo.project.name}@example.com`);
+	await expect(page).toHaveURL('/');
+
+	const status = page.getByTestId('camera-status').filter({ hasText: name });
+	await status.getByRole('button', { name: 'About this camera' }).click();
+	const conditions = page.getByTestId('about-dialog').getByTestId('camera-conditions');
+	await expect(conditions.getByRole('img', { name: 'full moon' })).toHaveText('🌕');
+	await expect(conditions).toContainText('28°F (-2°C), clear');
+
+	isDay = true;
+	await page.keyboard.press('Escape');
+	await page.reload();
+	await status.getByRole('button', { name: 'About this camera' }).click();
+	await expect(conditions).toContainText('☀️');
+	await expect(conditions.getByRole('img', { name: /moon/ })).toHaveCount(0);
+});

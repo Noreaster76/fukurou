@@ -32,8 +32,41 @@ const CODES: Record<number, [string, string, string?]> = {
 	99: ['thunderstorm with hail', '⛈️']
 };
 
-export function describeWeather(code: number, isDay: boolean): { text: string; icon: string } {
+const SYNODIC_DAYS = 29.530588853;
+// A known new moon: 6 January 2000, 18:14 UTC.
+const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
+const PHASES: [string, string][] = [
+	['🌑', 'new moon'],
+	['🌒', 'waxing crescent moon'],
+	['🌓', 'first quarter moon'],
+	['🌔', 'waxing gibbous moon'],
+	['🌕', 'full moon'],
+	['🌖', 'waning gibbous moon'],
+	['🌗', 'last quarter moon'],
+	['🌘', 'waning crescent moon']
+];
+
+/** The moon's phase on `date` (as seen from the northern hemisphere), to
+ * within a few hours — plenty for an icon. */
+export function moonPhase(date: Date): { icon: string; name: string } {
+	const days = (date.getTime() - NEW_MOON) / 86_400_000;
+	const age = ((days % SYNODIC_DAYS) + SYNODIC_DAYS) % SYNODIC_DAYS;
+	const [icon, name] = PHASES[Math.round((age / SYNODIC_DAYS) * 8) % 8];
+	return { icon, name };
+}
+
+/** Words and an icon for the weather. On a clear or mostly clear night the
+ * icon is the moon's actual phase. */
+export function describeWeather(
+	code: number,
+	isDay: boolean,
+	date = new Date()
+): { text: string; icon: string; iconLabel?: string } {
 	const [text, day, night] = CODES[code] ?? ['', '🌡️'];
+	if (!isDay && (code === 0 || code === 1)) {
+		const moon = moonPhase(date);
+		return { text, icon: moon.icon, iconLabel: moon.name };
+	}
 	return { text, icon: isDay ? day : (night ?? day) };
 }
 
