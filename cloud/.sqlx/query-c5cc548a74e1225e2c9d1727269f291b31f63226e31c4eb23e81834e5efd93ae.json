@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE share_link SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), revoked_by_user_id = ?\n         WHERE id = ? AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c5cc548a74e1225e2c9d1727269f291b31f63226e31c4eb23e81834e5efd93ae"
+}

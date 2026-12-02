@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!\", m.object_key, m.kind, m.content_type, m.captured_at, s.expires_at,\n                  c.name AS camera, c.timezone\n           FROM share_link s\n           JOIN media m ON m.id = s.media_id\n           JOIN visit v ON v.id = m.visit_id\n           JOIN camera c ON c.id = v.camera_id\n           JOIN app_user u ON u.id = s.created_by_user_id\n           WHERE s.token_hash = ? AND s.revoked_at IS NULL\n             AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND u.deactivated_at IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "object_key",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "object_key"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "content_type",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "content_type"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "expires_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "name": "camera",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "timezone",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "timezone"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "da85adc646c2205ebc03cdf204f8b779522ecf0c186f5af98688a62a1e6fa7a8"
+}

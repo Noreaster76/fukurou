@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT created_by_user_id FROM share_link WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "created_by_user_id",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "created_by_user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7371bf071272f800df5e7ffeb81926c7671f6a2bce4b3e74b80c1fb88b17b5f5"
+}

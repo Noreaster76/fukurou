@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!\", object_key, bytes FROM media WHERE pinned_at IS NULL\n               ORDER BY captured_at, id LIMIT 50",
+  "query": "SELECT id AS \"id!\", object_key, bytes FROM media m WHERE pinned_at IS NULL\n                 AND NOT EXISTS (SELECT 1 FROM share_link s WHERE s.media_id = m.id AND s.revoked_at IS NULL\n                                 AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))\n               ORDER BY captured_at, id LIMIT 50",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "a49caa796f064bc867a197fb5290ada2e86b563604a9ea21ad99757ce75c2292"
+  "hash": "d0bdf1da1aa98c75bef0be91144bfd7680e75ae2d7c5197f63aca2ecb4736ec5"
 }

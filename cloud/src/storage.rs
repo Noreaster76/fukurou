@@ -76,6 +76,24 @@ impl Storage {
         }
     }
 
+    /// Like `view_url`, but the browser saves the file as `filename`
+    /// instead of showing it.
+    pub fn download_url(&self, key: &str, filename: &str) -> Url {
+        let disposition = format!("attachment; filename=\"{filename}\"");
+        match self {
+            Storage::S3(s3) => {
+                let mut action = s3.bucket.get_object(Some(&s3.credentials), key);
+                action.query_mut().insert("response-content-disposition", disposition);
+                action.sign(VIEW_URL_TTL)
+            }
+            Storage::Fake(_) => {
+                let mut url = fake_url("get", key);
+                url.query_pairs_mut().append_pair("response-content-disposition", &disposition);
+                url
+            }
+        }
+    }
+
     /// The object's size, or `None` if it doesn't exist.
     pub async fn size(&self, key: &str) -> anyhow::Result<Option<u64>> {
         match self {

@@ -58,7 +58,11 @@ pub async fn enforce(db: &SqlitePool, storage: &Storage) -> anyhow::Result<u64> 
             break;
         }
         let oldest = sqlx::query!(
-            r#"SELECT id AS "id!", object_key, bytes FROM media WHERE pinned_at IS NULL
+            // Pinned media, and media someone has shared (link still
+            // active), are kept.
+            r#"SELECT id AS "id!", object_key, bytes FROM media m WHERE pinned_at IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM share_link s WHERE s.media_id = m.id AND s.revoked_at IS NULL
+                                 AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
                ORDER BY captured_at, id LIMIT 50"#
         )
         .fetch_all(db)

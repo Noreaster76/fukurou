@@ -1,0 +1,165 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!\", s.media_id, m.kind, m.captured_at, c.name AS camera,\n                  s.created_at, s.expires_at, s.revoked_at, s.views, s.last_viewed_at,\n                  u.email AS created_by, u.name AS created_by_name,\n                  (s.revoked_at IS NULL AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')\n                   AND u.deactivated_at IS NULL) AS \"active!: bool\"\n           FROM share_link s\n           JOIN media m ON m.id = s.media_id\n           JOIN visit v ON v.id = m.visit_id\n           JOIN camera c ON c.id = v.camera_id\n           JOIN app_user u ON u.id = s.created_by_user_id\n           WHERE (? IS NULL OR s.created_by_user_id = ?)\n             AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-30 days')\n           ORDER BY s.created_at DESC, s.id DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "media_id",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "media_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "captured_at",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media",
+            "name": "captured_at"
+          }
+        }
+      },
+      {
+        "name": "camera",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "expires_at",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "expires_at"
+          }
+        }
+      },
+      {
+        "name": "revoked_at",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "revoked_at"
+          }
+        }
+      },
+      {
+        "name": "views",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "views"
+          }
+        }
+      },
+      {
+        "name": "last_viewed_at",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "share_link",
+            "name": "last_viewed_at"
+          }
+        }
+      },
+      {
+        "name": "created_by",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "name": "created_by_name",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "app_user",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "active!: bool",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "cc06aa43e8bbd5b22601f6c76e4e82250a7afd8ddc906163161c02b74f6d6c34"
+}

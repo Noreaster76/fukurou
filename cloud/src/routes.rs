@@ -169,6 +169,11 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/push/test", post(alert_settings::test))
         .route("/media/{id}/pin", post(media::pin))
         .route("/media/{id}/unpin", post(media::unpin))
+        .route("/media/{id}/share", post(crate::share::create))
+        .route("/shares", get(crate::share::list_mine))
+        .route("/shares/{id}/revoke", post(crate::share::revoke))
+        .route("/admin/shares", get(crate::share::list_all))
+        .route("/share/{token}", get(crate::share::open))
         .route("/admin/storage", get(media::storage_status).post(media::set_budget))
         .route("/auth/logout", post(auth::logout))
         .route("/auth/google/start", get(auth::google_start))
@@ -1373,5 +1378,78 @@ mod tests {
         assert_eq!(seg.headers[header::CONTENT_TYPE], "video/mp2t");
         assert_eq!(get(&app, "/api/cameras/1/live/2.ts", None).await.status, StatusCode::UNAUTHORIZED);
         assert!(post(&app, "/api/cameras/1/live/watch", Some(&viewer), Some("http://localhost:3000")).await.body.contains(r#""status":"live""#));
+    }
+
+    // --- Share links -------------------------------------------------------------
+
+    fn token_of(url: &str) -> String {
+        url.rsplit("/s/").next().unwrap().to_owned()
+    }
+
+    #[sqlx::test]
+    async fn share_links_open_without_signing_in_until_revoked_expired_or_the_sharer_leaves(db: SqlitePool) {
+        let (app, storage, _) = device_app(db.clone()).await;
+        let [a, b] = two_stills(&db, &storage, [100, 100]).await;
+        let fan = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let other = signed_in(&app, &db, "other@example.com", "viewer").await;
+        let boss = signed_in(&app, &db, "boss@example.com", "admin").await;
+
+        assert_eq!(post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 7 }), None).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 365 }), Some(&fan)).await.status, StatusCode::BAD_REQUEST);
+        let res = post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 7 }), Some(&fan)).await;
+        assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
+        let link: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        let url = link["url"].as_str().unwrap();
+        assert!(url.starts_with("http://localhost:3000/s/"), "{url}");
+        let token = token_of(url);
+        assert_eq!(token.len(), 22);
+        let stored: String = sqlx::query_scalar("SELECT token_hash FROM share_link").fetch_one(&db).await.unwrap();
+        assert!(!stored.contains(&token), "only a hash is stored");
+
+        // Anyone with the link — no sign-in — sees it and can download it.
+        let res = get(&app, &format!("/api/share/{token}"), None).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+        assert_eq!(res.headers["x-robots-tag"], "noindex");
+        let shown: serde_json::Value = serde_json::from_str(&res.body).unwrap();
+        assert_eq!(shown["kind"], "still");
+        assert_eq!(shown["camera"], "Owl box");
+        assert!(shown["url"].as_str().unwrap().contains("/k0"));
+        assert!(shown["download_url"].as_str().unwrap().contains("response-content-disposition=attachment"));
+        assert_eq!(get(&app, "/api/share/AAAAAAAAAAAAAAAAAAAAAA", None).await.status, StatusCode::NOT_FOUND);
+
+        // Lists: mine (with a view count), and all for admins only.
+        let mine: serde_json::Value = serde_json::from_str(&get(&app, "/api/shares", Some(&fan)).await.body).unwrap();
+        assert_eq!(mine["links"][0]["views"], 1);
+        assert_eq!(mine["links"][0]["active"], true);
+        assert!(!get(&app, "/api/shares", Some(&fan)).await.body.contains(&token), "tokens are never listed");
+        let theirs: serde_json::Value = serde_json::from_str(&get(&app, "/api/shares", Some(&other)).await.body).unwrap();
+        assert_eq!(theirs["links"], json!([]));
+        assert_eq!(get(&app, "/api/admin/shares", Some(&fan)).await.status, StatusCode::FORBIDDEN);
+        assert!(get(&app, "/api/admin/shares", Some(&boss)).await.body.contains("fan@example.com"));
+
+        // The storage budget keeps shared media: over budget, the unshared one goes.
+        crate::retention::set_budget(&db, 150).await.unwrap();
+        crate::retention::enforce(&db, &storage).await.unwrap();
+        let left: Vec<i64> = sqlx::query_scalar("SELECT id FROM media").fetch_all(&db).await.unwrap();
+        assert_eq!(left, [a], "b ({b}) evicted, the shared one kept");
+
+        // Revoking: not by someone else; by the creator, yes — then it's gone.
+        let id = link["id"].as_i64().unwrap();
+        assert_eq!(post_json(&app, &format!("/api/shares/{id}/revoke"), json!({}), Some(&other)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&app, &format!("/api/shares/{id}/revoke"), json!({}), Some(&fan)).await.status, StatusCode::NO_CONTENT);
+        assert_eq!(get(&app, &format!("/api/share/{token}"), None).await.status, StatusCode::NOT_FOUND);
+
+        // Expired links, and links from people who lost access, stop working.
+        let fresh = |app: Router, cookie: String| async move {
+            let res = post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 1 }), Some(&cookie)).await;
+            token_of(serde_json::from_str::<serde_json::Value>(&res.body).unwrap()["url"].as_str().unwrap())
+        };
+        let t = fresh(app.clone(), fan.clone()).await;
+        sqlx::query("UPDATE share_link SET expires_at = '2000-01-01T00:00:00.000Z' WHERE revoked_at IS NULL").execute(&db).await.unwrap();
+        assert_eq!(get(&app, &format!("/api/share/{t}"), None).await.status, StatusCode::NOT_FOUND, "expired");
+        let t = fresh(app.clone(), fan.clone()).await;
+        assert_eq!(get(&app, &format!("/api/share/{t}"), None).await.status, StatusCode::OK);
+        sqlx::query("UPDATE app_user SET deactivated_at = 'x' WHERE email = 'fan@example.com'").execute(&db).await.unwrap();
+        assert_eq!(get(&app, &format!("/api/share/{t}"), None).await.status, StatusCode::NOT_FOUND, "sharer deactivated");
     }
 }

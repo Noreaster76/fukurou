@@ -26,6 +26,7 @@ mod rate_limit;
 mod retention;
 mod routes;
 mod session_store;
+mod share;
 mod storage;
 mod visits;
 
