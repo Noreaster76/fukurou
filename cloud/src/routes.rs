@@ -64,6 +64,8 @@ pub struct AppState {
     pub weather: crate::conditions::Weather,
     /// Live view: who's watching, and the latest chunks (in memory).
     pub live: crate::live::LiveHub,
+    /// Where the built web app is (share pages are served with preview tags).
+    pub web_dir: Arc<str>,
 }
 
 impl AppState {
@@ -97,6 +99,7 @@ impl AppState {
             push: crate::push::Push::new(config.vapid_private_key.as_deref(), &config.public_url)?,
             weather: crate::conditions::Weather::new(&config.weather_url)?,
             live: crate::live::LiveHub::default(),
+            web_dir: config.web_dir.as_str().into(),
         })
     }
 
@@ -218,6 +221,9 @@ pub fn router(state: AppState, config: &Config) -> Router {
 
     let mut app = Router::new()
         .route("/healthz", get(healthz))
+        // Share pages, with link-preview tags filled in (outside /api: public).
+        .route("/s/{token}", get(crate::share::page))
+        .route("/s/{token}/preview.jpg", get(crate::share::preview))
         .nest("/api", api)
         .fallback_service(spa)
         .with_state(state)
@@ -1394,15 +1400,17 @@ mod tests {
         let other = signed_in(&app, &db, "other@example.com", "viewer").await;
         let boss = signed_in(&app, &db, "boss@example.com", "admin").await;
 
-        assert_eq!(post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 7 }), None).await.status, StatusCode::UNAUTHORIZED);
-        assert_eq!(post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 365 }), Some(&fan)).await.status, StatusCode::BAD_REQUEST);
-        let res = post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 7 }), Some(&fan)).await;
+        assert_eq!(post_json(&app, &format!("/api/media/{a}/share"), json!({}), None).await.status, StatusCode::UNAUTHORIZED);
+        let res = post_json(&app, &format!("/api/media/{a}/share"), json!({}), Some(&fan)).await;
         assert_eq!(res.status, StatusCode::CREATED, "{}", res.body);
         let link: serde_json::Value = serde_json::from_str(&res.body).unwrap();
         let url = link["url"].as_str().unwrap();
         assert!(url.starts_with("http://localhost:3000/s/"), "{url}");
         let token = token_of(url);
         assert_eq!(token.len(), 22);
+        let expires: String = sqlx::query_scalar("SELECT expires_at FROM share_link").fetch_one(&db).await.unwrap();
+        let days = (expires.parse::<jiff::Timestamp>().unwrap() - jiff::Timestamp::now()).as_secs_f64() / 86400.0;
+        assert!((6.99..=7.0).contains(&days), "7 days: {days}");
         let stored: String = sqlx::query_scalar("SELECT token_hash FROM share_link").fetch_one(&db).await.unwrap();
         assert!(!stored.contains(&token), "only a hash is stored");
 
@@ -1412,15 +1420,31 @@ mod tests {
         assert_eq!(res.headers["x-robots-tag"], "noindex");
         let shown: serde_json::Value = serde_json::from_str(&res.body).unwrap();
         assert_eq!(shown["kind"], "still");
+        assert_eq!(shown["title"], "A moment at Owl box");
         assert_eq!(shown["camera"], "Owl box");
         assert!(shown["url"].as_str().unwrap().contains("/k0"));
         assert!(shown["download_url"].as_str().unwrap().contains("response-content-disposition=attachment"));
         assert_eq!(get(&app, "/api/share/AAAAAAAAAAAAAAAAAAAAAA", None).await.status, StatusCode::NOT_FOUND);
 
-        // Lists: mine (with a view count), and all for admins only.
+        // The page itself carries link-preview tags; its picture is a fresh
+        // signed URL each time, served from fukurō's own address.
+        let page = get(&app, &format!("/s/{token}"), None).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert!(page.body.contains(r#"<meta property="og:title" content="A moment at Owl box">"#), "{}", page.body);
+        assert!(page.body.contains(&format!(r#"<meta property="og:image" content="http://localhost:3000/s/{token}/preview.jpg">"#)));
+        assert!(page.body.contains(r#"<meta name="robots" content="noindex">"#));
+        let pic = get(&app, &format!("/s/{token}/preview.jpg"), None).await;
+        assert_eq!(pic.status, StatusCode::FOUND);
+        assert!(pic.headers[header::LOCATION].to_str().unwrap().contains("/k0"));
+        // A made-up link: the plain page (no tags), and no picture.
+        let plain = get(&app, "/s/AAAAAAAAAAAAAAAAAAAAAA", None).await;
+        assert!(!plain.body.contains("og:title") && plain.body.contains("noindex"));
+        assert_eq!(get(&app, "/s/AAAAAAAAAAAAAAAAAAAAAA/preview.jpg", None).await.status, StatusCode::NOT_FOUND);
+
+        // Lists: mine, and all for admins only. Opens aren't counted.
         let mine: serde_json::Value = serde_json::from_str(&get(&app, "/api/shares", Some(&fan)).await.body).unwrap();
-        assert_eq!(mine["links"][0]["views"], 1);
         assert_eq!(mine["links"][0]["active"], true);
+        assert!(mine["links"][0].get("views").is_none());
         assert!(!get(&app, "/api/shares", Some(&fan)).await.body.contains(&token), "tokens are never listed");
         let theirs: serde_json::Value = serde_json::from_str(&get(&app, "/api/shares", Some(&other)).await.body).unwrap();
         assert_eq!(theirs["links"], json!([]));
@@ -1438,10 +1462,12 @@ mod tests {
         assert_eq!(post_json(&app, &format!("/api/shares/{id}/revoke"), json!({}), Some(&other)).await.status, StatusCode::FORBIDDEN);
         assert_eq!(post_json(&app, &format!("/api/shares/{id}/revoke"), json!({}), Some(&fan)).await.status, StatusCode::NO_CONTENT);
         assert_eq!(get(&app, &format!("/api/share/{token}"), None).await.status, StatusCode::NOT_FOUND);
+        assert!(!get(&app, &format!("/s/{token}"), None).await.body.contains("og:image"), "no preview once off");
+        assert_eq!(get(&app, &format!("/s/{token}/preview.jpg"), None).await.status, StatusCode::NOT_FOUND);
 
         // Expired links, and links from people who lost access, stop working.
         let fresh = |app: Router, cookie: String| async move {
-            let res = post_json(&app, &format!("/api/media/{a}/share"), json!({ "days": 1 }), Some(&cookie)).await;
+            let res = post_json(&app, &format!("/api/media/{a}/share"), json!({}), Some(&cookie)).await;
             token_of(serde_json::from_str::<serde_json::Value>(&res.body).unwrap()["url"].as_str().unwrap())
         };
         let t = fresh(app.clone(), fan.clone()).await;
@@ -1451,5 +1477,24 @@ mod tests {
         assert_eq!(get(&app, &format!("/api/share/{t}"), None).await.status, StatusCode::OK);
         sqlx::query("UPDATE app_user SET deactivated_at = 'x' WHERE email = 'fan@example.com'").execute(&db).await.unwrap();
         assert_eq!(get(&app, &format!("/api/share/{t}"), None).await.status, StatusCode::NOT_FOUND, "sharer deactivated");
+    }
+
+    #[sqlx::test]
+    async fn a_shared_clip_previews_with_its_visits_first_still_and_downloads_as_mp4(db: SqlitePool) {
+        let (app, storage, _) = device_app(db.clone()).await;
+        let [_still, _] = two_stills(&db, &storage, [100, 100]).await;
+        storage.fake_put("clip.mp4", 5000);
+        let clip: i64 = sqlx::query_scalar("INSERT INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)
+             VALUES ((SELECT max(id) FROM visit), 'departure_clip', 'clip.mp4', 'video/mp4', 5000, '2026-01-01T00:00:05.000Z') RETURNING id")
+            .fetch_one(&db).await.unwrap();
+        let fan = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let res = post_json(&app, &format!("/api/media/{clip}/share"), json!({}), Some(&fan)).await;
+        let token = token_of(serde_json::from_str::<serde_json::Value>(&res.body).unwrap()["url"].as_str().unwrap());
+        let shown: serde_json::Value = serde_json::from_str(&get(&app, &format!("/api/share/{token}"), None).await.body).unwrap();
+        assert_eq!(shown["title"], "A departure from Owl box");
+        assert_eq!(shown["content_type"], "video/mp4");
+        assert!(shown["filename"].as_str().unwrap().ends_with(".mp4"));
+        let pic = get(&app, &format!("/s/{token}/preview.jpg"), None).await;
+        assert!(pic.headers[header::LOCATION].to_str().unwrap().contains("/k0"), "the visit's first still");
     }
 }

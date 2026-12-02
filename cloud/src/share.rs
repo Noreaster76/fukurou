@@ -1,15 +1,24 @@
 //! Share links: a public, expiring, revocable link to one clip or still.
 //!
-//!   POST /api/media/{id}/share {days}   anyone signed in → {url, ...}
+//!   POST /api/media/{id}/share           anyone signed in → {url, ...}
 //!   GET  /api/shares                     my links
 //!   GET  /api/admin/shares               every link (admins)
 //!   POST /api/shares/{id}/revoke         the link's creator, or an admin
 //!   GET  /api/share/{token}              public: what the link shows
+//!   GET  /s/{token}                      the page, with link-preview tags
+//!   GET  /s/{token}/preview.jpg          the preview picture
 //!
-//! The token (22 base62 characters, 128 random bits) appears only in the
-//! link; just its SHA-256 is stored. A link stops working when it expires,
-//! is revoked, or its creator loses access. Shared media are kept by the
-//! storage budget while a link to them is active.
+//! Links work for 7 days. The token (22 base62 characters, 128 random bits)
+//! appears only in the link; just its SHA-256 is stored. A link stops
+//! working when it expires, is revoked, or its creator loses access. Shared
+//! media are kept by the storage budget while a link to them is active.
+//! Opens aren't counted.
+//!
+//! Link previews: chat apps read Open Graph tags from the page's HTML (they
+//! don't run the app), so this server fills them in for an active link. The
+//! preview picture's address is fukurō's own, answered with a fresh signed
+//! bucket URL each time — so a preview fetched hours later still works, for
+//! exactly as long as the link does.
 
 use axum::{
     Json,
@@ -17,7 +26,6 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -27,7 +35,7 @@ use crate::{
     routes::AppState,
 };
 
-pub const DAY_CHOICES: [i64; 3] = [1, 7, 30];
+pub const LINK_DAYS: i64 = 7;
 const BASE62: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
 /// 22 base62 characters from 128 random bits.
@@ -50,28 +58,15 @@ fn not_signed_in() -> Response {
     (StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response()
 }
 
-#[derive(Deserialize)]
-pub struct CreateRequest {
-    days: i64,
-}
-
-pub async fn create(
-    State(state): State<AppState>,
-    auth: AuthSession,
-    Path(media_id): Path<i64>,
-    Json(req): Json<CreateRequest>,
-) -> Result<Response, AppError> {
+pub async fn create(State(state): State<AppState>, auth: AuthSession, Path(media_id): Path<i64>) -> Result<Response, AppError> {
     let Some(user) = auth.user().await else { return Ok(not_signed_in()) };
-    if !DAY_CHOICES.contains(&req.days) {
-        return Ok((StatusCode::BAD_REQUEST, Json(json!({ "error": "Links last 1, 7 or 30 days." }))).into_response());
-    }
     let exists = sqlx::query_scalar!(r#"SELECT 1 AS "one!" FROM media WHERE id = ?"#, media_id).fetch_optional(&state.db).await?;
     if exists.is_none() {
         return Ok((StatusCode::NOT_FOUND, Json(json!({ "error": "That clip or still is gone." }))).into_response());
     }
     let token = new_token();
     let token_hash = hash(&token);
-    let modifier = format!("+{} days", req.days);
+    let modifier = format!("+{LINK_DAYS} days");
     let row = sqlx::query!(
         r#"INSERT INTO share_link (media_id, created_by_user_id, token_hash, expires_at)
            VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?))
@@ -95,7 +90,7 @@ pub async fn create(
 async fn list_where(state: &AppState, only_user: Option<i64>) -> Result<Vec<serde_json::Value>, AppError> {
     let rows = sqlx::query!(
         r#"SELECT s.id AS "id!", s.media_id, m.kind, m.captured_at, c.name AS camera,
-                  s.created_at, s.expires_at, s.revoked_at, s.views, s.last_viewed_at,
+                  s.created_at, s.expires_at, s.revoked_at,
                   u.email AS created_by, u.name AS created_by_name,
                   (s.revoked_at IS NULL AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
                    AND u.deactivated_at IS NULL) AS "active!: bool"
@@ -112,18 +107,18 @@ async fn list_where(state: &AppState, only_user: Option<i64>) -> Result<Vec<serd
     )
     .fetch_all(&state.db)
     .await?;
-    let thumbs: Vec<_> = rows
+    let links: Vec<_> = rows
         .into_iter()
         .map(|r| {
             json!({
                 "id": r.id, "media_id": r.media_id, "kind": r.kind, "captured_at": r.captured_at, "camera": r.camera,
                 "created_at": r.created_at, "expires_at": r.expires_at, "revoked_at": r.revoked_at,
-                "views": r.views, "last_viewed_at": r.last_viewed_at, "active": r.active,
+                "active": r.active,
                 "created_by": r.created_by_name.unwrap_or(r.created_by),
             })
         })
         .collect();
-    Ok(thumbs)
+    Ok(links)
 }
 
 pub async fn list_mine(State(state): State<AppState>, auth: AuthSession) -> Result<Response, AppError> {
@@ -161,7 +156,8 @@ pub async fn revoke(State(state): State<AppState>, auth: AuthSession, Path(id): 
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// "fukuro-owl-box-2026-11-30-1651.mp4": camera, local time, type.
+/// "fukuro-owl-box-2026-11-30-165112.mp4": camera, local time to the second
+/// (several stills can fall in one minute), type.
 fn filename(camera: &str, timezone: &str, captured_at: &str, ext: &str) -> String {
     let slug: String = camera
         .chars()
@@ -175,9 +171,119 @@ fn filename(camera: &str, timezone: &str, captured_at: &str, ext: &str) -> Strin
         .parse::<jiff::Timestamp>()
         .ok()
         .and_then(|t| t.in_tz(timezone).ok())
-        .map(|z| z.strftime("%Y-%m-%d-%H%M").to_string())
+        .map(|z| z.strftime("%Y-%m-%d-%H%M%S").to_string())
         .unwrap_or_else(|| "clip".into());
     format!("fukuro-{}-{when}.{ext}", if slug.is_empty() { "camera".into() } else { slug })
+}
+
+/// An active link's item; `None` if unknown, expired, revoked, or its
+/// creator lost access.
+struct Shared {
+    object_key: String,
+    kind: String,
+    content_type: String,
+    captured_at: String,
+    expires_at: String,
+    camera: String,
+    timezone: String,
+    /// The picture for link previews: the still itself, or for a clip the
+    /// visit's first still.
+    preview_key: Option<String>,
+}
+
+async fn active_link(state: &AppState, token: &str) -> Result<Option<Shared>, AppError> {
+    if token.len() != 22 || !token.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Ok(None);
+    }
+    let token_hash = hash(token);
+    Ok(sqlx::query_as!(
+        Shared,
+        r#"SELECT m.object_key, m.kind, m.content_type, m.captured_at, s.expires_at,
+                  c.name AS camera, c.timezone,
+                  CASE WHEN m.kind = 'still' THEN m.object_key ELSE
+                    (SELECT p.object_key FROM media p WHERE p.visit_id = m.visit_id AND p.kind = 'still'
+                     ORDER BY p.captured_at LIMIT 1) END AS preview_key
+           FROM share_link s
+           JOIN media m ON m.id = s.media_id
+           JOIN visit v ON v.id = m.visit_id
+           JOIN camera c ON c.id = v.camera_id
+           JOIN app_user u ON u.id = s.created_by_user_id
+           WHERE s.token_hash = ? AND s.revoked_at IS NULL
+             AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND u.deactivated_at IS NULL"#,
+        token_hash
+    )
+    .fetch_optional(&state.db)
+    .await?)
+}
+
+/// "A moment at …", "An arrival at …", "A departure from …".
+fn headline(kind: &str, camera: &str) -> String {
+    match kind {
+        "arrival_clip" => format!("An arrival at {camera}"),
+        "departure_clip" => format!("A departure from {camera}"),
+        _ => format!("A moment at {camera}"),
+    }
+}
+
+fn local_time(captured_at: &str, timezone: &str) -> String {
+    captured_at
+        .parse::<jiff::Timestamp>()
+        .ok()
+        .and_then(|t| t.in_tz(timezone).ok())
+        .map(|z| z.strftime("%a %b %-d, %-I:%M %p %Z").to_string())
+        .unwrap_or_default()
+}
+
+fn escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// GET /s/{token}: the app's page, plus link-preview tags if the link is
+/// active. (Without them it's the same page; it then says the link is gone.)
+pub async fn page(State(state): State<AppState>, Path(token): Path<String>) -> Result<Response, AppError> {
+    let index = tokio::fs::read_to_string(format!("{}/index.html", state.web_dir))
+        .await
+        .unwrap_or_else(|_| "<!doctype html><html><head></head><body></body></html>".into());
+    let mut tags = String::from("<meta name=\"robots\" content=\"noindex\">");
+    if let Some(link) = active_link(&state, &token).await? {
+        let title = escape(&headline(&link.kind, &link.camera));
+        let description = escape(&format!("{} · shared from fukurō", local_time(&link.captured_at, &link.timezone)));
+        tags.push_str(&format!(
+            "<meta property=\"og:type\" content=\"website\"><meta property=\"og:site_name\" content=\"fukurō\">\
+             <meta property=\"og:title\" content=\"{title}\"><meta property=\"og:description\" content=\"{description}\">"
+        ));
+        if link.preview_key.is_some() {
+            let image = format!("{}/s/{token}/preview.jpg", state.public_url);
+            tags.push_str(&format!(
+                "<meta property=\"og:image\" content=\"{}\"><meta name=\"twitter:card\" content=\"summary_large_image\">",
+                escape(&image)
+            ));
+        }
+    }
+    let html = index.replacen("</head>", &format!("{tags}</head>"), 1);
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+            (header::HeaderName::from_static("x-robots-tag"), "noindex"),
+        ],
+        html,
+    )
+        .into_response())
+}
+
+/// GET /s/{token}/preview.jpg: a fresh signed URL to the preview picture,
+/// for as long as the link works.
+pub async fn preview(State(state): State<AppState>, Path(token): Path<String>) -> Result<Response, AppError> {
+    let Some(key) = active_link(&state, &token).await?.and_then(|l| l.preview_key) else {
+        return Ok((StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response());
+    };
+    let Some(storage) = &state.storage else { return Ok(StatusCode::NOT_FOUND.into_response()) };
+    Ok((
+        StatusCode::FOUND,
+        [(header::LOCATION, storage.view_url(&key).to_string()), (header::CACHE_CONTROL, "no-store".into())],
+    )
+        .into_response())
 }
 
 /// Public. Unknown, expired and revoked links all look the same.
@@ -190,39 +296,14 @@ pub async fn open(State(state): State<AppState>, Path(token): Path<String>) -> R
         )
             .into_response()
     };
-    if token.len() != 22 || !token.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return Ok(gone());
-    }
-    let token_hash = hash(&token);
-    let Some(link) = sqlx::query!(
-        r#"SELECT s.id AS "id!", m.object_key, m.kind, m.content_type, m.captured_at, s.expires_at,
-                  c.name AS camera, c.timezone
-           FROM share_link s
-           JOIN media m ON m.id = s.media_id
-           JOIN visit v ON v.id = m.visit_id
-           JOIN camera c ON c.id = v.camera_id
-           JOIN app_user u ON u.id = s.created_by_user_id
-           WHERE s.token_hash = ? AND s.revoked_at IS NULL
-             AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND u.deactivated_at IS NULL"#,
-        token_hash
-    )
-    .fetch_optional(&state.db)
-    .await?
-    else {
-        return Ok(gone());
-    };
+    let Some(link) = active_link(&state, &token).await? else { return Ok(gone()) };
     let Some(storage) = &state.storage else { return Ok(gone()) };
-    sqlx::query!(
-        "UPDATE share_link SET views = views + 1, last_viewed_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
-        link.id
-    )
-    .execute(&state.db)
-    .await?;
     let ext = if link.content_type == "video/mp4" { "mp4" } else { "jpg" };
     let name = filename(&link.camera, &link.timezone, &link.captured_at, ext);
     Ok((
         [(header::CACHE_CONTROL, "no-store"), (header::HeaderName::from_static("x-robots-tag"), "noindex")],
         Json(json!({
+            "title": headline(&link.kind, &link.camera),
             "kind": link.kind,
             "content_type": link.content_type,
             "captured_at": link.captured_at,
@@ -253,8 +334,8 @@ mod tests {
     fn download_names_say_what_and_when() {
         assert_eq!(
             filename("Screech Owl McMansion", "America/New_York", "2026-11-30T21:51:12.000Z", "mp4"),
-            "fukuro-screech-owl-mcmansion-2026-11-30-1651.mp4"
+            "fukuro-screech-owl-mcmansion-2026-11-30-165112.mp4"
         );
-        assert_eq!(filename("🦉", "UTC", "2026-11-30T21:51:12.000Z", "jpg"), "fukuro-camera-2026-11-30-2151.jpg");
+        assert_eq!(filename("🦉", "UTC", "2026-11-30T21:51:12.000Z", "jpg"), "fukuro-camera-2026-11-30-215112.jpg");
     }
 }

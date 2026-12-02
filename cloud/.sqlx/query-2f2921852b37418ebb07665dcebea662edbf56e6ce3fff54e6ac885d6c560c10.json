@@ -1,22 +1,11 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT s.id AS \"id!\", m.object_key, m.kind, m.content_type, m.captured_at, s.expires_at,\n                  c.name AS camera, c.timezone\n           FROM share_link s\n           JOIN media m ON m.id = s.media_id\n           JOIN visit v ON v.id = m.visit_id\n           JOIN camera c ON c.id = v.camera_id\n           JOIN app_user u ON u.id = s.created_by_user_id\n           WHERE s.token_hash = ? AND s.revoked_at IS NULL\n             AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND u.deactivated_at IS NULL",
+  "query": "SELECT m.object_key, m.kind, m.content_type, m.captured_at, s.expires_at,\n                  c.name AS camera, c.timezone,\n                  CASE WHEN m.kind = 'still' THEN m.object_key ELSE\n                    (SELECT p.object_key FROM media p WHERE p.visit_id = m.visit_id AND p.kind = 'still'\n                     ORDER BY p.captured_at LIMIT 1) END AS preview_key\n           FROM share_link s\n           JOIN media m ON m.id = s.media_id\n           JOIN visit v ON v.id = m.visit_id\n           JOIN camera c ON c.id = v.camera_id\n           JOIN app_user u ON u.id = s.created_by_user_id\n           WHERE s.token_hash = ? AND s.revoked_at IS NULL\n             AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now') AND u.deactivated_at IS NULL",
   "describe": {
     "columns": [
       {
-        "name": "id!",
-        "ordinal": 0,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "share_link",
-            "name": "id"
-          }
-        }
-      },
-      {
         "name": "object_key",
-        "ordinal": 1,
+        "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +16,7 @@
       },
       {
         "name": "kind",
-        "ordinal": 2,
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +27,7 @@
       },
       {
         "name": "content_type",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +38,7 @@
       },
       {
         "name": "captured_at",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "expires_at",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +60,7 @@
       },
       {
         "name": "camera",
-        "ordinal": 6,
+        "ordinal": 5,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +71,7 @@
       },
       {
         "name": "timezone",
-        "ordinal": 7,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -90,6 +79,12 @@
             "name": "timezone"
           }
         }
+      },
+      {
+        "name": "preview_key",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -103,8 +98,8 @@
       false,
       false,
       false,
-      false
+      true
     ]
   },
-  "hash": "da85adc646c2205ebc03cdf204f8b779522ecf0c186f5af98688a62a1e6fa7a8"
+  "hash": "2f2921852b37418ebb07665dcebea662edbf56e6ce3fff54e6ac885d6c560c10"
 }
