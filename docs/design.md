@@ -508,7 +508,7 @@ Data: Frigate's recordings API (per-10 s segment `motion`, `objects`, and a
   old clip (last minute before the end) left the exit in its first seconds.
   The clip is now 45 s before to 15 s after the last significant motion.
 - **The camera's clock runs 60 s slow**: it's set to use the Pi for NTP
-  (192.168.68.212, allowed by chrony) but has never queried it — nor any
+  (at its LAN address, allowed by chrony) but has never queried it — nor any
   other time server (the egress log shows no NTP attempts in 4 days).
   Cosmetic only — Frigate timestamps with the Pi's clock. **Parked**
   (2026-11-30): watch the firewall counter
