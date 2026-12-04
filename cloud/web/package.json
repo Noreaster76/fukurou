@@ -37,7 +37,7 @@
 		"vite": "^8.3.8"
 	},
 	"dependencies": {
-		"dompurify": "3.4.18",
+		"dompurify": "3.5.0",
 		"hls.js": "1.7.4",
 		"marked": "18.2.0"
 	}
