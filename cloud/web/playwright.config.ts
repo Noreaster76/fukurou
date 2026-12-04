@@ -1,8 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // End-to-end tests: a real browser against the real stack — the built Svelte
-// app served by the Rust server, talking to Postgres. Needs the dev database
-// running (`docker compose -f compose.dev.yml up -d` in cloud/).
+// app served by the Rust server, with its own fresh SQLite database
+// (data/e2e.db). Runs in CI on every pull request too.
 //
 //   npm run test:e2e
 export default defineConfig({

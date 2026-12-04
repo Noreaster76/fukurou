@@ -1,0 +1,102 @@
+# Tests on every pull request and push to main; on main, deploys the cloud app
+# to Fly.io once everything passes (only when cloud/ changed). The Pi is never
+# deployed from here — nothing can connect into the home network.
+#
+# Actions are pinned to commits (tags can be moved); Dependabot updates them.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  relay:
+    name: Relay tests
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: relay } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: relay }
+      - run: cargo test --locked
+
+  cloud:
+    name: Cloud app tests
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: cloud } }
+    env:
+      # Builds check SQL against the committed .sqlx/ metadata, exactly as the
+      # production Docker build does (a stale .sqlx/ fails here, not at deploy).
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: cloud }
+      - run: cp .env.example .env && mkdir -p data
+      - run: cargo build --release --locked
+      - run: cargo test --locked
+
+  web:
+    name: Front end and browser tests
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: cloud/web } }
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with: { node-version: 24, cache: npm, cache-dependency-path: cloud/web/package-lock.json }
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { workspaces: cloud }
+      # sqlite3: tests add sample data directly; ffmpeg: the live-view test.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq sqlite3 ffmpeg
+      - run: cp ../.env.example ../.env && mkdir -p ../data
+      - run: npm ci
+      - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: playwright-traces, path: cloud/web/test-results, retention-days: 7 }
+
+  deploy:
+    name: Deploy to Fly.io
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [relay, cloud, web]
+    runs-on: ubuntu-latest
+    # A GitHub environment: can require a manual approval later if wanted.
+    environment: production
+    concurrency: { group: fly-deploy, cancel-in-progress: false }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Did the cloud app change?
+        id: changed
+        run: |
+          if git diff --quiet "${{ github.event.before }}" "${{ github.sha }}" -- cloud/ 2>/dev/null; then
+            echo "cloud=false" >> "$GITHUB_OUTPUT"; echo "No changes under cloud/; nothing to deploy."
+          else
+            echo "cloud=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.cloud == 'true'
+        uses: superfly/flyctl-actions/setup-flyctl@fc53c09e1bc3be6f54706524e3b82c4f462f77be # 1.5
+      - if: steps.changed.outputs.cloud == 'true'
+        working-directory: cloud
+        run: flyctl deploy --remote-only --ha=false --yes
+        env:
+          # A deploy-only token for this one app (fly tokens create deploy).
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
