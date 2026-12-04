@@ -1,5 +1,5 @@
 # Frigate runtime data (recordings, snapshots, db, model cache)
-storage/
+/storage/
 
 # Frigate's writable /config: keep only config.yml in git
 config/*
