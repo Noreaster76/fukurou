@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO visit (camera_id, visit_key, started_at, ended_at, label, detected_at)\n           VALUES (?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END)\n           ON CONFLICT (camera_id, visit_key) DO UPDATE SET\n             ended_at = COALESCE(excluded.ended_at, visit.ended_at),\n             label = COALESCE(excluded.label, visit.label),\n             detected_at = COALESCE(visit.detected_at, excluded.detected_at)\n           RETURNING id AS \"id!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "visit",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8079369433894d7dcb13686cb8bef7bd823ceb16fc784916da7a188b7f664620"
+}

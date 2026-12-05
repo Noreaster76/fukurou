@@ -1059,9 +1059,10 @@ mod tests {
             .bind(email).execute(db).await.unwrap();
     }
 
+    /// A visit in which Frigate detected an animal (what triggers alerts).
     async fn start_visit(app: &Router, token: &str, key: &str) {
         let (status, _) = device_post(app, "/api/device/visits", token,
-            json!({ "visit_key": key, "started_at": "2026-11-30T02:42:00Z" })).await;
+            json!({ "visit_key": key, "started_at": "2026-11-30T02:42:00Z", "detected": true })).await;
         assert_eq!(status, StatusCode::OK);
     }
 
@@ -1496,5 +1497,28 @@ mod tests {
         assert!(shown["filename"].as_str().unwrap().ends_with(".mp4"));
         let pic = get(&app, &format!("/s/{token}/preview.jpg"), None).await;
         assert!(pic.headers[header::LOCATION].to_str().unwrap().contains("/k0"), "the visit's first still");
+    }
+
+    #[sqlx::test]
+    async fn motion_alone_never_alerts_the_first_detection_does_once(db: SqlitePool) {
+        let (app, _, token, mailer) = device_app_with_mailer(db.clone()).await;
+        invite(&db, "fan@example.com", "viewer").await;
+        turn_on_email_alerts(&db, "fan@example.com").await;
+        let visit = |detected: bool, ended: Option<&str>| {
+            json!({ "visit_key": "flicker", "started_at": "2026-12-05T15:27:33Z", "ended_at": ended, "detected": detected })
+        };
+        // Motion only (light through the hole): a visit, but no alert.
+        device_post(&app, "/api/device/visits", &token, visit(false, None)).await;
+        assert_eq!(mailer.sent_count(), 0);
+        // Later in the same visit, Frigate detects an animal: one alert.
+        device_post(&app, "/api/device/visits", &token, visit(true, None)).await;
+        assert_eq!(mailer.sent_count(), 1);
+        assert!(mailer.last_sent().unwrap().body.starts_with("An animal was spotted"));
+        // Further updates (more detections, the end) don't alert again.
+        device_post(&app, "/api/device/visits", &token, visit(true, Some("2026-12-05T15:35:03Z"))).await;
+        device_post(&app, "/api/device/visits", &token, visit(false, Some("2026-12-05T15:35:03Z"))).await;
+        assert_eq!(mailer.sent_count(), 1);
+        let detected: Option<String> = sqlx::query_scalar("SELECT detected_at FROM visit").fetch_one(&db).await.unwrap();
+        assert!(detected.is_some(), "kept once set");
     }
 }
