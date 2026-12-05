@@ -188,24 +188,29 @@ export type Visit = {
 	started_at: string;
 	ended_at: string | null;
 	label: string | null;
+	/** Frigate detected an animal (otherwise motion only, e.g. light). */
+	detected: boolean;
 	media: VisitMedia[];
 };
 
-/** Visits newest first; `before`/`after` bound them (ISO times). */
+/** Visits newest first; `before`/`after` bound them (ISO times);
+ * `animalsOnly` leaves out motion-only visits. */
 export async function listVisits(
-	range: { before?: string; after?: string } = {}
+	range: { before?: string; after?: string; animalsOnly?: boolean } = {}
 ): Promise<{ visits: Visit[]; next_before: string | null }> {
 	const params = new URLSearchParams();
 	if (range.before) params.set('before', range.before);
 	if (range.after) params.set('after', range.after);
+	if (range.animalsOnly) params.set('detected', '1');
 	const res = await fetch(`/api/visits${params.size ? `?${params}` : ''}`);
 	if (!res.ok) throw new Error(`GET /api/visits failed: ${res.status}`);
 	return res.json();
 }
 
 /** Start times of the visits in [from, to), for the calendar. */
-export async function visitTimes(from: Date, to: Date): Promise<Date[]> {
+export async function visitTimes(from: Date, to: Date, animalsOnly = false): Promise<Date[]> {
 	const params = new URLSearchParams({ from: from.toISOString(), to: to.toISOString() });
+	if (animalsOnly) params.set('detected', '1');
 	const res = await fetch(`/api/visits/times?${params}`);
 	if (!res.ok) throw new Error(`GET /api/visits/times failed: ${res.status}`);
 	const body: { times: string[] } = await res.json();

@@ -7,7 +7,17 @@ import { expect, test } from '@playwright/test';
 const DB = '../data/e2e.db';
 // .timeout: wait (up to 5 s) if the server or the other project is writing,
 // instead of failing at once with "database is locked".
-const sql = (statement: string) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', DB, statement]);
+// Sample visits count as "an animal was detected" (the Visits page shows only
+// those unless asked); tests of motion-only visits clear it explicitly.
+const sql = (statement: string) =>
+	execFileSync('sqlite3', [
+		'-cmd',
+		'.timeout 5000',
+		DB,
+		statement.includes('INTO visit')
+			? `${statement}; UPDATE visit SET detected_at = started_at WHERE detected_at IS NULL AND visit_key NOT LIKE 'motion-%'`
+			: statement
+	]);
 
 test('signed-in people see visits, newest first', async ({ page }, testInfo) => {
 	const slug = `e2e-${testInfo.project.name}`;
@@ -158,4 +168,30 @@ test('the Visits page says whether each camera is working', async ({ page }, tes
 	await page.reload();
 	await expect(status).toHaveAttribute('data-tone', 'down');
 	await expect(status).toContainText('offline — last heard from 30 min ago');
+});
+
+test('motion-only visits are hidden unless asked for', async ({ page }, testInfo) => {
+	const slug = `e2e-motion-${testInfo.project.name}`;
+	const name = `Motion box ${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', '${name}')`);
+	sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at)
+	     SELECT id, 'motion-${slug}', '2095-06-01T12:00:00.000Z' FROM camera WHERE slug = '${slug}'`);
+	sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at)
+	     SELECT id, 'animal-${slug}', '2095-06-01T11:00:00.000Z' FROM camera WHERE slug = '${slug}'`);
+
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	const mine = page.getByTestId('visit').filter({ hasText: name });
+	await expect(mine).toHaveCount(1);
+	await expect(mine).toContainText('animal detected');
+
+	const showAll = page.getByLabel(/Also show motion-only visits/);
+	await showAll.check();
+	await expect(mine).toHaveCount(2);
+	await expect(mine.first()).toContainText('motion only');
+	// Remembered on this device.
+	await page.reload();
+	await expect(showAll).toBeChecked();
+	await expect(mine).toHaveCount(2);
+	await showAll.uncheck();
+	await expect(mine).toHaveCount(1);
 });

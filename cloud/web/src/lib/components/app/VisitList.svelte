@@ -32,6 +32,29 @@
 	// Browsing by date: the chosen day or hour (null: the latest visits).
 	let range = $state<Range | null>(null);
 	let browsing = $state(false);
+
+	// Only visits where an animal was detected, unless asked for all (motion
+	// alone is mostly light: the entrance hole, sunbeams, day/night switching).
+	// Remembered on this device.
+	const ALL_KEY = 'fukurou-show-motion-only';
+	let showAll = $state(
+		(() => {
+			try {
+				return localStorage.getItem(ALL_KEY) === '1';
+			} catch {
+				return false;
+			}
+		})()
+	);
+	function setShowAll(value: boolean) {
+		showAll = value;
+		try {
+			if (value) localStorage.setItem(ALL_KEY, '1');
+			else localStorage.removeItem(ALL_KEY);
+		} catch {
+			// Storage blocked: applies to this page only.
+		}
+	}
 	let calendar = $state<{ clear: () => void }>();
 
 	// The still open full size: which visit's stills, and which one.
@@ -45,7 +68,7 @@
 	async function load(before?: string) {
 		loading = true;
 		try {
-			const page = await listVisits({ before: before ?? range?.before, after: range?.after });
+			const page = await listVisits({ before: before ?? range?.before, after: range?.after, animalsOnly: !showAll });
 			visits = before ? [...visits, ...page.visits] : page.visits;
 			nextBefore = page.next_before;
 			// Arriving from an alert link (…/#visit-42): scroll to that visit.
@@ -59,9 +82,10 @@
 		}
 	}
 
-	// (Re)load from the top whenever the chosen day/hour changes.
+	// (Re)load from the top whenever the chosen day/hour, or the filter, changes.
 	$effect(() => {
 		void range;
+		void showAll;
 		load();
 	});
 
@@ -135,8 +159,12 @@
 	<CameraStatus />
 	<!-- Hidden rather than removed, so it remembers the chosen day. -->
 	<div class="bg-card rounded-xl border p-4" hidden={!browsing}>
-		<VisitCalendar bind:this={calendar} bind:range />
+		<VisitCalendar bind:this={calendar} bind:range animalsOnly={!showAll} />
 	</div>
+	<label class="text-muted-foreground flex items-center gap-2 text-sm">
+		<input type="checkbox" checked={showAll} onchange={(e) => setShowAll(e.currentTarget.checked)} />
+		Also show motion-only visits (usually light changes, not animals)
+	</label>
 	{#if range}
 		<div class="flex items-center gap-2 text-sm" data-testid="visit-filter">
 			<span>Showing <strong>{range.label}</strong></span>
@@ -149,7 +177,11 @@
 		<p class="text-destructive text-sm">Couldn’t load visits. Please reload.</p>
 	{:else if !loading && visits.length === 0}
 		<p class="text-muted-foreground text-sm" data-testid="no-visits">
-			{range ? 'No visits then.' : 'No visits yet. When something moves in the box, it’ll show up here.'}
+			{range
+				? 'No visits then.'
+				: showAll
+					? 'No visits yet. When something moves in the box, it’ll show up here.'
+					: 'No visits with an animal yet. They’ll show up here when one is spotted.'}
 		</p>
 	{/if}
 
@@ -165,7 +197,7 @@
 				<p class="text-muted-foreground text-sm">
 					<!-- Frigate's label is a guess from a general-purpose model, which
 					     sees an owl from above as a "cat"; say only that it saw an animal. -->
-					{v.camera} · {duration(v)}{v.label ? ' · animal detected' : ''}
+					{v.camera} · {duration(v)} · {v.detected ? 'animal detected' : 'motion only'}
 				</p>
 
 				{#if clips.length}
