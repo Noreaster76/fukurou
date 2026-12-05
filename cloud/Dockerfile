@@ -4,7 +4,7 @@
 #   docker build -t fukurou-cloud cloud/
 
 # 1. Front end: SvelteKit -> static files in /web/build
-FROM node:24-slim AS web
+FROM node:25-slim AS web
 WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts
