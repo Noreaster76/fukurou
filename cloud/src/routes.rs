@@ -1521,4 +1521,24 @@ mod tests {
         let detected: Option<String> = sqlx::query_scalar("SELECT detected_at FROM visit").fetch_one(&db).await.unwrap();
         assert!(detected.is_some(), "kept once set");
     }
+
+    #[sqlx::test]
+    async fn visits_can_be_limited_to_those_with_an_animal(db: SqlitePool) {
+        let (app, _, token) = device_app(db.clone()).await;
+        for (key, at, detected) in [("owl", "2026-12-05T10:00:00Z", true), ("flicker", "2026-12-05T11:00:00Z", false)] {
+            device_post(&app, "/api/device/visits", &token, json!({ "visit_key": key, "started_at": at, "detected": detected })).await;
+        }
+        let me = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let all: serde_json::Value = serde_json::from_str(&get(&app, "/api/visits", Some(&me)).await.body).unwrap();
+        assert_eq!(all["visits"].as_array().unwrap().len(), 2);
+        assert_eq!(all["visits"][0]["detected"], false);
+        let animals: serde_json::Value = serde_json::from_str(&get(&app, "/api/visits?detected=1", Some(&me)).await.body).unwrap();
+        let starts: Vec<_> = animals["visits"].as_array().unwrap().iter().map(|v| v["started_at"].as_str().unwrap()).collect();
+        assert_eq!(starts, ["2026-12-05T10:00:00.000Z"]);
+        let range = "from=2026-12-05T00:00:00.000Z&to=2026-12-06T00:00:00.000Z";
+        let t: serde_json::Value = serde_json::from_str(&get(&app, &format!("/api/visits/times?{range}&detected=1"), Some(&me)).await.body).unwrap();
+        assert_eq!(t["times"].as_array().unwrap().len(), 1);
+        let t: serde_json::Value = serde_json::from_str(&get(&app, &format!("/api/visits/times?{range}"), Some(&me)).await.body).unwrap();
+        assert_eq!(t["times"].as_array().unwrap().len(), 2);
+    }
 }

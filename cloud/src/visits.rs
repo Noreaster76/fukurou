@@ -38,6 +38,9 @@ pub struct ListQuery {
     before: Option<String>,
     after: Option<String>,
     limit: Option<i64>,
+    /// `detected=1`: only visits in which an animal was detected.
+    #[serde(default)]
+    detected: Option<u8>,
 }
 
 const MAX_TIMES: i64 = 10_000;
@@ -46,16 +49,21 @@ const MAX_TIMES: i64 = 10_000;
 pub struct TimesQuery {
     from: String,
     to: String,
+    #[serde(default)]
+    detected: Option<u8>,
 }
 
 pub async fn times(State(state): State<AppState>, auth: AuthSession, Query(q): Query<TimesQuery>) -> Result<Response, AppError> {
     if auth.user().await.is_none() {
         return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response());
     }
+    let only_detected = i64::from(q.detected.unwrap_or(0) == 1);
     let times = sqlx::query_scalar!(
-        "SELECT started_at FROM visit WHERE started_at >= ? AND started_at < ? ORDER BY started_at LIMIT ?",
+        "SELECT started_at FROM visit WHERE started_at >= ? AND started_at < ? AND (? = 0 OR detected_at IS NOT NULL)
+         ORDER BY started_at LIMIT ?",
         q.from,
         q.to,
+        only_detected,
         MAX_TIMES,
     )
     .fetch_all(&state.db)
@@ -70,6 +78,8 @@ struct Visit {
     started_at: String,
     ended_at: Option<String>,
     label: Option<String>,
+    /// Frigate detected an animal (otherwise: motion only).
+    detected: bool,
     media: Vec<Media>,
 }
 
@@ -92,14 +102,17 @@ pub async fn list(State(state): State<AppState>, auth: AuthSession, Query(q): Qu
     // "Before the end of time" when not paging.
     let before = q.before.unwrap_or_else(|| "9999".into());
     let after = q.after.unwrap_or_default();
+    let only_detected = i64::from(q.detected.unwrap_or(0) == 1);
 
     let rows = sqlx::query!(
-        r#"SELECT v.id AS "id!", c.name AS camera, v.started_at, v.ended_at, v.label
+        r#"SELECT v.id AS "id!", c.name AS camera, v.started_at, v.ended_at, v.label,
+                  v.detected_at IS NOT NULL AS "detected!: bool"
            FROM visit v JOIN camera c ON c.id = v.camera_id
-           WHERE v.started_at < ? AND v.started_at >= ?
+           WHERE v.started_at < ? AND v.started_at >= ? AND (? = 0 OR v.detected_at IS NOT NULL)
            ORDER BY v.started_at DESC, v.id DESC LIMIT ?"#,
         before,
         after,
+        only_detected,
         limit,
     )
     .fetch_all(&state.db)
@@ -110,10 +123,12 @@ pub async fn list(State(state): State<AppState>, auth: AuthSession, Query(q): Qu
                   m.pinned_at IS NOT NULL AS "pinned!: bool"
            FROM media m
            WHERE m.visit_id IN (SELECT v.id FROM visit v WHERE v.started_at < ? AND v.started_at >= ?
+                                AND (? = 0 OR v.detected_at IS NOT NULL)
                                 ORDER BY v.started_at DESC, v.id DESC LIMIT ?)
            ORDER BY m.captured_at, m.id"#,
         before,
         after,
+        only_detected,
         limit,
     )
     .fetch_all(&state.db)
@@ -140,6 +155,7 @@ pub async fn list(State(state): State<AppState>, auth: AuthSession, Query(q): Qu
             started_at: r.started_at,
             ended_at: r.ended_at,
             label: r.label,
+            detected: r.detected,
         })
         .collect();
     let next_before = (visits.len() as i64 == limit).then(|| visits.last().map(|v| v.started_at.clone())).flatten();
