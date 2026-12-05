@@ -1,7 +1,7 @@
 //! Alerts for new visits.
 //!
-//! When the relay reports a brand-new visit, everyone who turned alerts on
-//! for that camera hears about it — by email and/or push — at most once per
+//! When the relay reports that Frigate first detected an animal during a
+//! visit, everyone who turned alerts on for that camera hears about it — by email and/or push — at most once per
 //! rolling 24 hours. Visits during the quiet period are counted
 //! (`held_back`) and mentioned in the next alert ("…and 3 more since your
 //! last alert"). Links carry no secrets; opening one requires signing in.
@@ -86,9 +86,10 @@ fn more(held_back: i64) -> String {
     }
 }
 
-/// A new visit was reported: send whatever alerts are due. Failures are
-/// logged, never returned (the visit itself is already recorded).
-pub async fn visit_started(state: &AppState, camera_id: i64, visit_id: i64) {
+/// An animal was detected during a visit: send whatever alerts are due.
+/// (Motion alone never alerts.) Failures are logged, never returned (the
+/// visit itself is already recorded).
+pub async fn animal_detected(state: &AppState, camera_id: i64, visit_id: i64) {
     if let Err(err) = send_for_visit(state, camera_id, visit_id).await {
         tracing::error!(err = format!("{err:#}"), visit_id, "sending alerts failed");
     }
@@ -108,7 +109,7 @@ async fn send_for_visit(state: &AppState, camera_id: i64, visit_id: i64) -> anyh
     let title = format!("🦉 Activity at {}", headline(&visit.name, &visit.timezone, &visit.started_at));
     let link = format!("{}/#visit-{visit_id}", state.public_url);
     for alert in alerts {
-        let body = format!("Something moved in the nest box.{}", more(alert.held_back));
+        let body = format!("An animal was spotted in the nest box.{}", more(alert.held_back));
         if let Some(to) = &alert.email {
             let email = Email {
                 to: to.clone(),

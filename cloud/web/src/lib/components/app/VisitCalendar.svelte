@@ -6,7 +6,10 @@
 	import { visitTimes } from '#lib/api.js';
 
 	export type Range = { after: string; before: string; label: string };
-	let { range = $bindable<Range | null>(null) }: { range?: Range | null } = $props();
+	let {
+		range = $bindable<Range | null>(null),
+		animalsOnly = false
+	}: { range?: Range | null; animalsOnly?: boolean } = $props();
 
 	const startOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth(), 1);
 	const addMonths = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth() + n, 1);
@@ -20,8 +23,9 @@
 
 	$effect(() => {
 		const from = month;
+		const only = animalsOnly;
 		failed = false;
-		visitTimes(from, addMonths(from, 1))
+		visitTimes(from, addMonths(from, 1), only)
 			.then((t) => {
 				if (from === month) times = t;
 			})

@@ -176,13 +176,16 @@ the Pi's network details; see `.env.example`), which is never committed.
 - Logs: `docker logs fukurou-relay`.
 
 **Updating the Pi** (copy only the relay and the Compose file — never the
-Pi's own `.env`):
+Pi's own `.env`). Use `tar` over ssh: macOS's bundled `rsync` (openrsync)
+has been seen to skip changed files silently.
 
 ```sh
-rsync -a --exclude target/ relay/ <pi>:fukurou/relay/
-rsync -a docker-compose.yml <pi>:fukurou/
+COPYFILE_DISABLE=1 tar -cf - --exclude target -C relay . | ssh <pi> 'tar -xf - -C ~/fukurou/relay'
+scp docker-compose.yml <pi>:fukurou/
 ssh <pi> 'cd ~/fukurou && docker compose build relay && docker compose up -d relay'
 ```
+
+Then check the container restarted (`docker ps` shows a fresh "Up" time).
 
 Building the relay takes 10–15 minutes on the Pi.
 

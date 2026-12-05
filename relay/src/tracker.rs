@@ -53,6 +53,9 @@ pub enum Action {
     ArrivalClip { key: String, from: f64, to: f64 },
     DepartureClip { key: String, from: f64, to: f64 },
     EndVisit { key: String, start: f64, end: f64 },
+    /// Frigate detected an animal during the visit (first time only): the
+    /// cloud app sends alerts on this, not on motion.
+    Detected { key: String, start: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -69,6 +72,9 @@ struct OpenVisit {
     /// When the latest still was taken (0 in older saved state).
     #[serde(default)]
     last_still_at: f64,
+    /// Whether a detection has been reported for this visit.
+    #[serde(default)]
+    detected: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -137,7 +143,16 @@ impl Tracker {
                         stills_taken: 1,
                         last_significant: seg.end_time,
                         last_still_at: at,
+                        detected: false,
                     });
+                }
+            }
+            // The visit's first detection (after StartVisit, if this segment
+            // started it).
+            if let Some(open) = &mut self.open {
+                if seg.objects > 0 && !open.detected {
+                    open.detected = true;
+                    actions.push(Action::Detected { key: open.key.clone(), start: open.start });
                 }
             }
             self.due_media(&mut actions, now);
@@ -220,6 +235,7 @@ mod tests {
                 Action::ArrivalClip { .. } => "arrival",
                 Action::DepartureClip { .. } => "departure",
                 Action::EndVisit { .. } => "end",
+                Action::Detected { .. } => "detected",
             })
             .collect()
     }
@@ -283,7 +299,7 @@ mod tests {
         let quiet = Segment { start_time: 1000.0, end_time: 1010.0, motion: 3, objects: 0 };
         assert!(t.observe(&s, &[quiet], 1011.0).is_empty());
         let detected = Segment { start_time: 1010.0, end_time: 1020.0, motion: 3, objects: 1 };
-        assert_eq!(kinds(&t.observe(&s, &[detected], 1021.0)), ["start", "still"]);
+        assert_eq!(kinds(&t.observe(&s, &[detected], 1021.0)), ["start", "still", "detected"]);
     }
 
     #[test]
@@ -365,5 +381,25 @@ mod tests {
         let mut t: Tracker = serde_json::from_str(old).unwrap();
         let a = t.observe(&settings(), &[], 1030.0 + GAP_SECS);
         assert_eq!(kinds(&a), ["end"]);
+    }
+
+    #[test]
+    fn the_first_detection_in_a_visit_is_reported_once() {
+        let mut t = Tracker::default();
+        // Motion only (light flicker): a visit, no detection.
+        let a = t.observe(&settings(), &active(1000.0, 1030.0), 1031.0);
+        assert!(!kinds(&a).contains(&"detected"));
+        // Frigate detects something: reported once…
+        let seen = |from: f64| Segment { start_time: from, end_time: from + 10.0, motion: 80, objects: 1 };
+        let a = t.observe(&settings(), &[seen(1030.0)], 1041.0);
+        assert!(a.contains(&Action::Detected { key: "owl_box-1000".into(), start: 1000.0 }));
+        // …not again for later detections in the same visit.
+        let a = t.observe(&settings(), &[seen(1040.0), seen(1050.0)], 1061.0);
+        assert!(!kinds(&a).contains(&"detected"));
+        // A detection that starts a visit: StartVisit first, then Detected.
+        let mut t = Tracker::default();
+        let a = t.observe(&settings(), &[seen(5000.0)], 5011.0);
+        assert_eq!(kinds(&a)[..2], ["start", "still"]);
+        assert_eq!(*kinds(&a).last().unwrap(), "detected");
     }
 }

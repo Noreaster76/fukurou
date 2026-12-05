@@ -5,7 +5,17 @@ import { expect, test } from '@playwright/test';
 // successful view is shown from a stubbed answer; server tests cover the
 // real one.)
 const DB = '../data/e2e.db';
-const sql = (statement: string) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', DB, statement]);
+// Sample visits count as "an animal was detected" (the Visits page shows only
+// those unless asked); tests of motion-only visits clear it explicitly.
+const sql = (statement: string) =>
+	execFileSync('sqlite3', [
+		'-cmd',
+		'.timeout 5000',
+		DB,
+		statement.includes('INTO visit')
+			? `${statement}; UPDATE visit SET detected_at = started_at WHERE detected_at IS NULL AND visit_key NOT LIKE 'motion-%'`
+			: statement
+	]);
 
 test('share a still: create a link, see it on Profile and Admin, turn it off', async ({ page, browser }, testInfo) => {
 	const slug = `e2e-share-${testInfo.project.name}`;

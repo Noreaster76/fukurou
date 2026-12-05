@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT v.id AS \"id!\", c.name AS camera, v.started_at, v.ended_at, v.label\n           FROM visit v JOIN camera c ON c.id = v.camera_id\n           WHERE v.started_at < ? AND v.started_at >= ?\n           ORDER BY v.started_at DESC, v.id DESC LIMIT ?",
+  "query": "SELECT v.id AS \"id!\", c.name AS camera, v.started_at, v.ended_at, v.label,\n                  v.detected_at IS NOT NULL AS \"detected!: bool\"\n           FROM visit v JOIN camera c ON c.id = v.camera_id\n           WHERE v.started_at < ? AND v.started_at >= ? AND (? = 0 OR v.detected_at IS NOT NULL)\n           ORDER BY v.started_at DESC, v.id DESC LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -57,18 +57,25 @@
             "name": "label"
           }
         }
+      },
+      {
+        "name": "detected!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 4
     },
     "nullable": [
       false,
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "d2514e16d999994f15831e6daa017651d2d2b6887cc23da7d5b9a537779370d8"
+  "hash": "2a1de9ad1f463aa2fab79fd74991c97647cb003c92eafd51ac7de8dd1d2528a2"
 }

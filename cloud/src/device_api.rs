@@ -1,7 +1,8 @@
 //! The device API: what the Pi's relay calls (with its `fkd_` bearer token).
 //!
-//!   POST /api/device/visits   {visit_key, started_at, ended_at?, label?}
-//!        Create or update a visit (idempotent by visit_key).
+//!   POST /api/device/visits   {visit_key, started_at, ended_at?, label?, detected?}
+//!        Create or update a visit (idempotent by visit_key). `detected`:
+//!        Frigate saw an animal — the first time, alerts go out.
 //!   POST /api/device/uploads  {visit_key, kind}
 //!        → {object_key, upload_url, content_type, max_bytes}: a signed URL
 //!        to PUT one file into the bucket. The server picks the key, inside
@@ -98,6 +99,8 @@ pub struct VisitRequest {
     started_at: String,
     ended_at: Option<String>,
     label: Option<String>,
+    #[serde(default)]
+    detected: bool,
 }
 
 pub async fn upsert_visit(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<VisitRequest>) -> Result<Response, AppError> {
@@ -120,31 +123,36 @@ pub async fn upsert_visit(State(state): State<AppState>, headers: HeaderMap, Jso
     if label.as_ref().is_some_and(|l| l.len() > 40 || !l.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')) {
         return Ok(bad_request("label must be a short word like \"bird\""));
     }
-    // Only a brand-new visit triggers alerts (not updates to an existing one).
-    let is_new = sqlx::query_scalar!(
-        r#"SELECT 1 AS "one!" FROM visit WHERE camera_id = ? AND visit_key = ?"#,
+    // Alerts go out when an animal is first detected — not for motion alone
+    // (light through the entrance hole, sunbeams, the camera switching
+    // between day and night mode).
+    let already_detected = sqlx::query_scalar!(
+        r#"SELECT detected_at IS NOT NULL AS "detected!: bool" FROM visit WHERE camera_id = ? AND visit_key = ?"#,
         device.camera_id,
         req.visit_key
     )
     .fetch_optional(&state.db)
     .await?
-    .is_none();
+    .unwrap_or(false);
     let id = sqlx::query_scalar!(
-        r#"INSERT INTO visit (camera_id, visit_key, started_at, ended_at, label) VALUES (?, ?, ?, ?, ?)
+        r#"INSERT INTO visit (camera_id, visit_key, started_at, ended_at, label, detected_at)
+           VALUES (?, ?, ?, ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END)
            ON CONFLICT (camera_id, visit_key) DO UPDATE SET
              ended_at = COALESCE(excluded.ended_at, visit.ended_at),
-             label = COALESCE(excluded.label, visit.label)
+             label = COALESCE(excluded.label, visit.label),
+             detected_at = COALESCE(visit.detected_at, excluded.detected_at)
            RETURNING id AS "id!""#,
         device.camera_id,
         req.visit_key,
         started_at,
         ended_at,
         label,
+        req.detected,
     )
     .fetch_one(&state.db)
     .await?;
-    if is_new {
-        crate::alerts::visit_started(&state, device.camera_id, id).await;
+    if req.detected && !already_detected {
+        crate::alerts::animal_detected(&state, device.camera_id, id).await;
     }
     Ok(Json(json!({ "visit_id": id })).into_response())
 }
