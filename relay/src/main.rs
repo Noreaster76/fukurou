@@ -130,7 +130,7 @@ fn replay(args: &[String]) -> anyhow::Result<()> {
         i = j;
         now += 15.0;
     }
-    let (mut visits, mut stills, mut clips) = (0, 0, 0);
+    let (mut visits, mut stills, mut clips, mut detected) = (0, 0, 0, 0);
     for a in &actions {
         match a {
             Action::EndVisit { start, end, .. } => {
@@ -139,13 +139,14 @@ fn replay(args: &[String]) -> anyhow::Result<()> {
             }
             Action::Still { .. } => stills += 1,
             Action::ArrivalClip { .. } | Action::DepartureClip { .. } => clips += 1,
+            Action::Detected { .. } => detected += 1,
             Action::StartVisit { .. } => {}
         }
         if let Action::DepartureClip { from, to, .. } = a {
             println!("  departure clip {from:.0} → {to:.0}");
         }
     }
-    println!("{visits} visits, {stills} stills, {clips} clips");
+    println!("{visits} visits ({detected} with an animal detected — those alert), {stills} stills, {clips} clips");
     Ok(())
 }
 
@@ -257,7 +258,8 @@ async fn work_queue(frigate: &Frigate, cloud: &Cloud, state: &mut State, path: &
 
 async fn run(frigate: &Frigate, cloud: &Cloud, action: &Action) -> anyhow::Result<()> {
     match action {
-        Action::StartVisit { key, start } => cloud.upsert_visit(key, *start, None, None).await,
+        Action::StartVisit { key, start } => cloud.upsert_visit(key, *start, None, None, false).await,
+        Action::Detected { key, start } => cloud.upsert_visit(key, *start, None, None, true).await,
         Action::Still { key, at } => cloud.upload(key, Kind::Still, frigate.still(*at).await?, *at).await,
         Action::ArrivalClip { key, from, to } => cloud.upload(key, Kind::ArrivalClip, frigate.clip(*from, *to).await?, *from).await,
         Action::DepartureClip { key, from, to } => {
@@ -268,7 +270,7 @@ async fn run(frigate: &Frigate, cloud: &Cloud, action: &Action) -> anyhow::Resul
                 tracing::warn!(err = format!("{err:#}"), "couldn't read detection labels");
                 None
             });
-            cloud.upsert_visit(key, *start, Some(*end), label.as_deref()).await
+            cloud.upsert_visit(key, *start, Some(*end), label.as_deref(), false).await
         }
     }
 }

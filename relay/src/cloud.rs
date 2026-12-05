@@ -110,10 +110,18 @@ impl Cloud {
         Ok(())
     }
 
-    pub async fn upsert_visit(&self, key: &str, start: f64, end: Option<f64>, label: Option<&str>) -> anyhow::Result<()> {
+    pub async fn upsert_visit(
+        &self,
+        key: &str,
+        start: f64,
+        end: Option<f64>,
+        label: Option<&str>,
+        detected: bool,
+    ) -> anyhow::Result<()> {
         self.post(
             "/api/device/visits",
-            json!({ "visit_key": key, "started_at": rfc3339(start), "ended_at": end.map(rfc3339), "label": label }),
+            json!({ "visit_key": key, "started_at": rfc3339(start), "ended_at": end.map(rfc3339), "label": label,
+                    "detected": detected }),
         )
         .await?;
         Ok(())
