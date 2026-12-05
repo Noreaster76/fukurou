@@ -218,6 +218,8 @@ data, for tuning; see [Motion findings](#motion-findings-2026-11-29-from-nov-262
 
 ### 5.2 Alerts
 
+- Sent when Frigate **detects an animal** in a visit (its first detection),
+  never for motion alone.
 - Email and Web Push, each on/off per person per camera, **off by default**.
 - **At most one alert per person per camera per rolling 24 hours**; later
   visits are counted and mentioned in the next alert ("…and 3 more visits since
@@ -392,6 +394,12 @@ rename; local time and weather; light/dark appearance; local dev environment.
   reviewed locally (`cloud/dev.sh`) before merging and deploying.
 - 2026-12-01: About this camera (Markdown + photos, GPS stripped in the
   browser); camera rename; location → time zone and Open-Meteo weather.
+- 2026-12-05: alerts only when Frigate detects an animal (first detection in
+  a visit), not on motion; the Visits page shows only such visits unless
+  asked. Motion-only visits were all light (entrance hole, sunbeams, day/night
+  switching). The camera's day/night click is its IR-cut filter, not the
+  speaker: left on automatic switching. Speaker left untouched (nothing uses
+  it: voice and beep alarm actions are off).
 - 2026-12-02: live view relayed through the app's memory over a long poll
   (not a bucket + WebSocket); share links fixed at 7 days, no open counts,
   with link previews (option A); light/dark theme per device.
