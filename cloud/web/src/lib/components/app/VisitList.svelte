@@ -1,7 +1,17 @@
 <script lang="ts">
 	// Nest-box visits, newest first: when, how long, what was seen, plus the
 	// arrival/departure clips and stills (straight from the bucket).
-	import { getCameras, listVisits, setPinned, type CameraHealth, type Visit, type VisitMedia } from '#lib/api.js';
+	import {
+		deleteVisit,
+		getCameras,
+		listVisits,
+		setPinned,
+		type CameraHealth,
+		type Visit,
+		type VisitMedia
+	} from '#lib/api.js';
+	import { page } from '$app/state';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import StillViewer from './StillViewer.svelte';
@@ -32,6 +42,26 @@
 	// Browsing by date: the chosen day or hour (null: the latest visits).
 	let range = $state<Range | null>(null);
 	let browsing = $state(false);
+
+	// Admins can delete a visit (e.g. a false alarm) — two clicks.
+	const isAdmin = $derived(page.data.me?.role === 'admin');
+	let confirmingDelete = $state<number | null>(null);
+	let deleteNote = $state<{ visitId: number; text: string } | null>(null);
+	async function removeVisit(v: Visit) {
+		if (confirmingDelete !== v.id) {
+			confirmingDelete = v.id;
+			return;
+		}
+		confirmingDelete = null;
+		try {
+			const error = await deleteVisit(v.id);
+			if (error) deleteNote = { visitId: v.id, text: error };
+			else visits = visits.filter((x) => x.id !== v.id);
+		} catch (e) {
+			const cancelled = e instanceof DOMException && e.name === 'NotAllowedError';
+			deleteNote = { visitId: v.id, text: cancelled ? 'Cancelled — deleting needs a passkey check.' : (e as Error).message };
+		}
+	}
 
 	// Only visits where an animal was detected, unless asked for all (motion
 	// alone is mostly light: the entrance hole, sunbeams, day/night switching).
@@ -194,11 +224,32 @@
 					<span class="font-medium">{when(v.started_at)}</span>
 					<span class="text-muted-foreground text-sm">{ago(v.started_at)}</span>
 				</div>
-				<p class="text-muted-foreground text-sm">
-					<!-- Frigate's label is a guess from a general-purpose model, which
-					     sees an owl from above as a "cat"; say only that it saw an animal. -->
-					{v.camera} · {duration(v)} · {v.detected ? 'animal detected' : 'motion only'}
-				</p>
+				<div class="flex flex-wrap items-baseline justify-between gap-2">
+					<p class="text-muted-foreground text-sm">
+						<!-- Frigate's label is a guess from a general-purpose model, which
+						     sees an owl from above as a "cat"; say only that it saw an animal. -->
+						{v.camera} · {duration(v)} · {v.detected ? 'animal detected' : 'motion only'}
+					</p>
+					{#if isAdmin}
+						<button
+							type="button"
+							class={[
+								'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium',
+								confirmingDelete === v.id
+									? 'border-destructive bg-destructive text-white'
+									: 'border-destructive/20 text-destructive/60 hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive'
+							]}
+							title="Delete this visit and its clips and stills (admins only)"
+							onclick={() => removeVisit(v)}
+						>
+							<Trash2 class="size-3.5" aria-hidden="true" />
+							{confirmingDelete === v.id ? 'Really delete this visit?' : 'Delete visit'}
+						</button>
+					{/if}
+				</div>
+				{#if deleteNote?.visitId === v.id}
+					<p class="text-destructive text-sm" data-testid="delete-note">{deleteNote.text}</p>
+				{/if}
 
 				{#if clips.length}
 					<div class="mt-3 grid gap-3 sm:grid-cols-2">

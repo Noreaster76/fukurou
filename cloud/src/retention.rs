@@ -93,33 +93,56 @@ pub async fn enforce(db: &SqlitePool, storage: &Storage) -> anyhow::Result<u64> 
 }
 
 
-/// Delete visits and their media (bucket objects first, then rows). Visits
-/// with pinned media, or that don't exist, are skipped. Returns
-/// (deleted, skipped).
-pub async fn delete_visits(db: &SqlitePool, storage: &Storage, ids: &[i64]) -> anyhow::Result<(u64, u64)> {
-    let (mut deleted, mut skipped) = (0, 0);
-    for &id in ids {
-        let exists = sqlx::query_scalar!(r#"SELECT 1 AS "one!" FROM visit WHERE id = ?"#, id).fetch_optional(db).await?;
-        let pinned = sqlx::query_scalar!(r#"SELECT count(*) AS "n!: i64" FROM media WHERE visit_id = ? AND pinned_at IS NOT NULL"#, id)
-            .fetch_one(db)
-            .await?;
-        if exists.is_none() || pinned > 0 {
-            skipped += 1;
-            continue;
-        }
+/// What happened when deleting one visit.
+#[derive(Debug, PartialEq)]
+pub enum Deleted {
+    Yes,
+    /// Something in it is pinned: kept (unpin first).
+    Pinned,
+    NotFound,
+}
+
+/// Delete one visit and its media (bucket objects first, then rows; share
+/// links to its media go with them). Visits with pinned media are kept.
+/// `actor`: the admin doing it (`None` from the command line). Without a
+/// bucket (tests, local runs without one) only the rows are removed.
+pub async fn delete_visit(db: &SqlitePool, storage: Option<&Storage>, id: i64, actor: Option<i64>) -> anyhow::Result<Deleted> {
+    let exists = sqlx::query_scalar!(r#"SELECT 1 AS "one!" FROM visit WHERE id = ?"#, id).fetch_optional(db).await?;
+    if exists.is_none() {
+        return Ok(Deleted::NotFound);
+    }
+    let pinned = sqlx::query_scalar!(r#"SELECT count(*) AS "n!: i64" FROM media WHERE visit_id = ? AND pinned_at IS NOT NULL"#, id)
+        .fetch_one(db)
+        .await?;
+    if pinned > 0 {
+        return Ok(Deleted::Pinned);
+    }
+    if let Some(storage) = storage {
         let keys = sqlx::query_scalar!("SELECT object_key FROM media WHERE visit_id = ?", id).fetch_all(db).await?;
         for key in &keys {
             storage.delete(key).await?;
         }
-        let mut tx = db.begin().await?;
-        sqlx::query!("DELETE FROM media WHERE visit_id = ?", id).execute(&mut *tx).await?;
-        sqlx::query!("DELETE FROM visit WHERE id = ?", id).execute(&mut *tx).await?;
-        let target = id.to_string();
-        sqlx::query!("INSERT INTO audit_log (action, target) VALUES ('cli.delete_visit', ?)", target)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        deleted += 1;
+    }
+    let mut tx = db.begin().await?;
+    sqlx::query!("DELETE FROM media WHERE visit_id = ?", id).execute(&mut *tx).await?;
+    sqlx::query!("DELETE FROM visit WHERE id = ?", id).execute(&mut *tx).await?;
+    let target = id.to_string();
+    let action = if actor.is_some() { "visit.delete" } else { "cli.delete_visit" };
+    sqlx::query!("INSERT INTO audit_log (actor_user_id, action, target) VALUES (?, ?, ?)", actor, action, target)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Deleted::Yes)
+}
+
+/// Delete several visits (the command line); returns (deleted, skipped).
+pub async fn delete_visits(db: &SqlitePool, storage: &Storage, ids: &[i64]) -> anyhow::Result<(u64, u64)> {
+    let (mut deleted, mut skipped) = (0, 0);
+    for &id in ids {
+        match delete_visit(db, Some(storage), id, None).await? {
+            Deleted::Yes => deleted += 1,
+            Deleted::Pinned | Deleted::NotFound => skipped += 1,
+        }
     }
     Ok((deleted, skipped))
 }
