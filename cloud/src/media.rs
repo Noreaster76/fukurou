@@ -94,3 +94,28 @@ pub async fn set_budget(
     }
     Ok(Json(retention::usage(&state.db).await?).into_response())
 }
+
+/// POST /api/admin/visits/{id}/delete — remove a visit (e.g. a false alarm)
+/// and its clips, stills and share links. Admins with the passkey check;
+/// refused while anything in it is pinned.
+pub async fn delete_visit(
+    State(state): State<AppState>,
+    auth: AuthSession,
+    session: Session,
+    Path(id): Path<i64>,
+) -> Result<Response, AppError> {
+    let admin = match require_stepped_up_admin(&auth, &session, &state.db).await {
+        Ok(admin) => admin,
+        Err(denied) => return Ok(denied),
+    };
+    Ok(match retention::delete_visit(&state.db, state.storage.as_ref(), id, Some(admin.id)).await? {
+        retention::Deleted::Yes => StatusCode::NO_CONTENT.into_response(),
+        retention::Deleted::Pinned => (
+            StatusCode::CONFLICT,
+            Json(json!({ "error": "Something in this visit is pinned. Unpin it first, then delete the visit." })),
+        )
+            .into_response(),
+        retention::Deleted::NotFound => (StatusCode::NOT_FOUND, Json(json!({ "error": "That visit is already gone." }))).into_response(),
+    })
+}
+

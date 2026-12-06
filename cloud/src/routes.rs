@@ -172,6 +172,7 @@ pub fn router(state: AppState, config: &Config) -> Router {
         .route("/push/test", post(alert_settings::test))
         .route("/media/{id}/pin", post(media::pin))
         .route("/media/{id}/unpin", post(media::unpin))
+        .route("/admin/visits/{id}/delete", post(media::delete_visit))
         .route("/media/{id}/share", post(crate::share::create))
         .route("/shares", get(crate::share::list_mine))
         .route("/shares/{id}/revoke", post(crate::share::revoke))
@@ -1540,5 +1541,45 @@ mod tests {
         assert_eq!(t["times"].as_array().unwrap().len(), 1);
         let t: serde_json::Value = serde_json::from_str(&get(&app, &format!("/api/visits/times?{range}"), Some(&me)).await.body).unwrap();
         assert_eq!(t["times"].as_array().unwrap().len(), 2);
+    }
+
+    #[sqlx::test]
+    async fn admins_delete_a_visit_with_its_media_and_share_links_but_not_if_pinned(db: SqlitePool) {
+        let (app, storage, _) = device_app(db.clone()).await;
+        let [a, b] = two_stills(&db, &storage, [100, 100]).await; // both in visit 1
+        invite(&db, "boss@example.com", "admin").await;
+        let viewer = signed_in(&app, &db, "fan@example.com", "viewer").await;
+        let locked = sign_in_as(&app, "boss@example.com", false).await;
+        let boss = sign_in_as(&app, "boss@example.com", true).await;
+        post_json(&app, &format!("/api/media/{a}/share"), json!({}), Some(&viewer)).await;
+        let delete = "/api/admin/visits/1/delete";
+
+        assert_eq!(post_json(&app, delete, json!({}), None).await.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(post_json(&app, delete, json!({}), Some(&viewer)).await.status, StatusCode::FORBIDDEN);
+        assert_eq!(post_json(&app, delete, json!({}), Some(&locked)).await.status, StatusCode::FORBIDDEN, "passkey check");
+
+        // Pinned media keep the visit.
+        post_json(&app, &format!("/api/media/{b}/pin"), json!({}), Some(&viewer)).await;
+        let res = post_json(&app, delete, json!({}), Some(&boss)).await;
+        assert_eq!(res.status, StatusCode::CONFLICT);
+        assert!(res.body.contains("Unpin it first"), "{}", res.body);
+        post_json(&app, &format!("/api/media/{b}/unpin"), json!({}), Some(&viewer)).await;
+
+        assert_eq!(post_json(&app, delete, json!({}), Some(&boss)).await.status, StatusCode::NO_CONTENT);
+        let left: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM visit), (SELECT count(*) FROM media), (SELECT count(*) FROM share_link)",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!(left, (0, 0, 0), "visit, media and share links gone");
+        assert_eq!(storage.size("k0").await.unwrap(), None, "files gone from the bucket");
+        let audit: (Option<i64>, String) = sqlx::query_as("SELECT actor_user_id, target FROM audit_log WHERE action = 'visit.delete'")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(audit.1, "1");
+        assert!(audit.0.is_some(), "who did it");
+        assert_eq!(post_json(&app, delete, json!({}), Some(&boss)).await.status, StatusCode::NOT_FOUND);
     }
 }
