@@ -11,6 +11,7 @@
 		type VisitMedia
 	} from '#lib/api.js';
 	import { page } from '$app/state';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { ago } from '#lib/time.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import StillViewer from './StillViewer.svelte';
@@ -233,12 +234,15 @@
 						<button
 							type="button"
 							class={[
-								'rounded px-1.5 py-0.5 text-xs',
-								confirmingDelete === v.id ? 'bg-destructive text-white' : 'text-muted-foreground hover:bg-muted'
+								'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium',
+								confirmingDelete === v.id
+									? 'border-destructive bg-destructive text-white'
+									: 'border-destructive/40 text-destructive hover:bg-destructive/10'
 							]}
 							title="Delete this visit and its clips and stills (admins only)"
 							onclick={() => removeVisit(v)}
 						>
+							<Trash2 class="size-3.5" aria-hidden="true" />
 							{confirmingDelete === v.id ? 'Really delete this visit?' : 'Delete visit'}
 						</button>
 					{/if}
