@@ -237,7 +237,7 @@
 								'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium',
 								confirmingDelete === v.id
 									? 'border-destructive bg-destructive text-white'
-									: 'border-destructive/40 text-destructive hover:bg-destructive/10'
+									: 'border-destructive/20 text-destructive/60 hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive'
 							]}
 							title="Delete this visit and its clips and stills (admins only)"
 							onclick={() => removeVisit(v)}
