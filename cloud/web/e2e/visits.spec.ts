@@ -195,3 +195,27 @@ test('motion-only visits are hidden unless asked for', async ({ page }, testInfo
 	await showAll.uncheck();
 	await expect(mine).toHaveCount(1);
 });
+
+test('admins can delete a visit (two clicks); viewers see no such button', async ({ page }, testInfo) => {
+	const slug = `e2e-delete-${testInfo.project.name}`;
+	const name = `Delete box ${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', '${name}')`);
+	sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at)
+	     SELECT id, 'v-${slug}', '2094-06-01T12:00:00.000Z' FROM camera WHERE slug = '${slug}'`);
+
+	// A viewer: no Delete button.
+	const viewer = `delete-viewer-${testInfo.project.name}@example.com`;
+	sql(`INSERT OR IGNORE INTO app_user (email, role) VALUES ('${viewer}', 'viewer')`);
+	await page.goto(`/api/auth/dev-login?email=${viewer}`);
+	const visit = page.getByTestId('visit').filter({ hasText: name });
+	await expect(visit).toBeVisible();
+	await expect(visit.getByRole('button', { name: /Delete visit/ })).toHaveCount(0);
+
+	// An admin (passkey check done): two clicks, and it's gone.
+	await page.goto(`/api/auth/dev-login?email=e2e-users-${testInfo.project.name}@example.com&step_up=1`);
+	await visit.getByRole('button', { name: 'Delete visit' }).click();
+	await visit.getByRole('button', { name: 'Really delete this visit?' }).click();
+	await expect(visit).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByTestId('visit').filter({ hasText: name })).toHaveCount(0);
+});

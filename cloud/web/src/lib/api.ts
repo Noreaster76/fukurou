@@ -446,3 +446,10 @@ export async function openShare(token: string): Promise<SharedItem | null> {
 	if (!res.ok) throw new Error(`loading the shared item failed (${res.status})`);
 	return res.json();
 }
+
+/** Admins: delete a visit and its clips, stills and share links; returns an error message or null. */
+export async function deleteVisit(visitId: number): Promise<string | null> {
+	await ensureStepUp();
+	const res = await postJson<{ error?: string }>(`/api/admin/visits/${visitId}/delete`, {});
+	return res.ok ? null : (res.data.error ?? `failed (${res.status})`);
+}
