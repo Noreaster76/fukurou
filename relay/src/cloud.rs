@@ -117,11 +117,12 @@ impl Cloud {
         end: Option<f64>,
         label: Option<&str>,
         detected: bool,
+        strong_motion_at: Option<f64>,
     ) -> anyhow::Result<()> {
         self.post(
             "/api/device/visits",
             json!({ "visit_key": key, "started_at": rfc3339(start), "ended_at": end.map(rfc3339), "label": label,
-                    "detected": detected }),
+                    "detected": detected, "strong_motion_at": strong_motion_at.map(rfc3339) }),
         )
         .await?;
         Ok(())
