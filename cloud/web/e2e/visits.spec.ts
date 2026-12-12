@@ -219,3 +219,35 @@ test('admins can delete a visit (two clicks); viewers see no such button', async
 	await page.reload();
 	await expect(page.getByTestId('visit').filter({ hasText: name })).toHaveCount(0);
 });
+
+test('a visit with strong motion after dark shows among the animals, labeled as such', async ({ page }, testInfo) => {
+	const slug = `e2e-night-${testInfo.project.name}`;
+	const name = `Night box ${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', '${name}')`);
+	sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at, night_motion_at)
+	     SELECT id, 'motion-${slug}', '2093-06-01T08:00:00.000Z', '2093-06-01T08:00:10.000Z' FROM camera WHERE slug = '${slug}'`);
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	const visit = page.getByTestId('visit').filter({ hasText: name });
+	await expect(visit).toBeVisible(); // shown without ticking "also show motion-only visits"
+	await expect(visit).toContainText('movement after dark');
+});
+
+test('clips and stills list Pin before Share', async ({ page }, testInfo) => {
+	const slug = `e2e-order-${testInfo.project.name}`;
+	const name = `Order box ${testInfo.project.name}`;
+	sql(`INSERT OR IGNORE INTO camera (slug, name) VALUES ('${slug}', '${name}')`);
+	sql(`INSERT OR IGNORE INTO visit (camera_id, visit_key, started_at)
+	     SELECT id, 'v-${slug}', '2101-06-01T12:00:00.000Z' FROM camera WHERE slug = '${slug}'`);
+	for (const [kind, type, ext] of [['arrival_clip', 'video/mp4', 'mp4'], ['still', 'image/jpeg', 'jpg']]) {
+		sql(`INSERT OR IGNORE INTO media (visit_id, kind, object_key, content_type, bytes, captured_at)
+		     SELECT v.id, '${kind}', 'e2e/${slug}.${ext}', '${type}', 1000, '2101-06-01T12:00:02.000Z'
+		     FROM visit v WHERE v.visit_key = 'v-${slug}'`);
+	}
+	await page.goto('/api/auth/dev-login?email=e2e-admin@example.com');
+	const visit = page.getByTestId('visit').filter({ hasText: name });
+	for (const figure of [visit.locator('figure:has(video)'), visit.locator('figure:has(img)')]) {
+		// toHaveText with a list waits, and checks both the buttons and their order.
+		await expect(figure.getByRole('button', { name: /^\S+ (Pin|Share)$/ })).toHaveText([/Pin$/, /Share$/]);
+	}
+});
+
