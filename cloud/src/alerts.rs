@@ -86,16 +86,26 @@ fn more(held_back: i64) -> String {
     }
 }
 
-/// An animal was detected during a visit: send whatever alerts are due.
-/// (Motion alone never alerts.) Failures are logged, never returned (the
-/// visit itself is already recorded).
-pub async fn animal_detected(state: &AppState, camera_id: i64, visit_id: i64) {
-    if let Err(err) = send_for_visit(state, camera_id, visit_id).await {
+/// Why a visit alerts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reason {
+    /// Frigate detected an animal.
+    Detected,
+    /// Strong motion while it was dark at the camera (the owl in the
+    /// entrance hole, which the detector often doesn't recognize).
+    NightMotion,
+}
+
+/// A visit looks like an animal: send whatever alerts are due. (Motion by
+/// day never alerts.) Failures are logged, never returned (the visit itself
+/// is already recorded).
+pub async fn visit_alert(state: &AppState, camera_id: i64, visit_id: i64, reason: Reason) {
+    if let Err(err) = send_for_visit(state, camera_id, visit_id, reason).await {
         tracing::error!(err = format!("{err:#}"), visit_id, "sending alerts failed");
     }
 }
 
-async fn send_for_visit(state: &AppState, camera_id: i64, visit_id: i64) -> anyhow::Result<()> {
+async fn send_for_visit(state: &AppState, camera_id: i64, visit_id: i64, reason: Reason) -> anyhow::Result<()> {
     let alerts = decide(&state.db, camera_id).await?;
     if alerts.is_empty() {
         return Ok(());
@@ -109,7 +119,11 @@ async fn send_for_visit(state: &AppState, camera_id: i64, visit_id: i64) -> anyh
     let title = format!("🦉 Activity at {}", headline(&visit.name, &visit.timezone, &visit.started_at));
     let link = format!("{}/#visit-{visit_id}", state.public_url);
     for alert in alerts {
-        let body = format!("An animal was spotted in the nest box.{}", more(alert.held_back));
+        let what = match reason {
+            Reason::Detected => "An animal was spotted in the nest box.",
+            Reason::NightMotion => "Something moved in the nest box after dark.",
+        };
+        let body = format!("{what}{}", more(alert.held_back));
         if let Some(to) = &alert.email {
             let email = Email {
                 to: to.clone(),

@@ -2,7 +2,9 @@
 //!
 //!   POST /api/device/visits   {visit_key, started_at, ended_at?, label?, detected?}
 //!        Create or update a visit (idempotent by visit_key). `detected`:
-//!        Frigate saw an animal — the first time, alerts go out.
+//!        Frigate saw an animal; `strong_motion_at`: strong motion, which
+//!        counts the same if it was dark at the camera. Either alerts — once
+//!        per visit.
 //!   POST /api/device/uploads  {visit_key, kind}
 //!        → {object_key, upload_url, content_type, max_bytes}: a signed URL
 //!        to PUT one file into the bucket. The server picks the key, inside
@@ -101,6 +103,8 @@ pub struct VisitRequest {
     label: Option<String>,
     #[serde(default)]
     detected: bool,
+    /// The visit's first strong motion: an alert if it was dark then.
+    strong_motion_at: Option<String>,
 }
 
 pub async fn upsert_visit(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<VisitRequest>) -> Result<Response, AppError> {
@@ -151,8 +155,48 @@ pub async fn upsert_visit(State(state): State<AppState>, headers: HeaderMap, Jso
     )
     .fetch_one(&state.db)
     .await?;
-    if req.detected && !already_detected {
-        crate::alerts::animal_detected(&state, device.camera_id, id).await;
+    // Strong motion after dark counts like a detection.
+    let mut night_motion = false;
+    if let Some(at) = req.strong_motion_at.as_deref() {
+        let Some(at) = normalize_time(at) else {
+            return Ok(bad_request("strong_motion_at must be an RFC 3339 timestamp"));
+        };
+        let camera = sqlx::query!("SELECT latitude, longitude, timezone FROM camera WHERE id = ?", device.camera_id)
+            .fetch_one(&state.db)
+            .await?;
+        let when: jiff::Timestamp = at.parse().map_err(|e| anyhow::anyhow!("{e}"))?;
+        if crate::conditions::dark_at(camera.latitude, camera.longitude, &camera.timezone, when) {
+            night_motion = sqlx::query!(
+                "UPDATE visit SET night_motion_at = ? WHERE id = ? AND night_motion_at IS NULL",
+                at,
+                id
+            )
+            .execute(&state.db)
+            .await?
+            .rows_affected()
+                == 1;
+        }
+    }
+    let reason = if req.detected && !already_detected {
+        Some(crate::alerts::Reason::Detected)
+    } else if night_motion {
+        Some(crate::alerts::Reason::NightMotion)
+    } else {
+        None
+    };
+    // Each visit alerts at most once, whichever comes first.
+    if let Some(reason) = reason {
+        let first = sqlx::query!(
+            "UPDATE visit SET alerted_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND alerted_at IS NULL",
+            id
+        )
+        .execute(&state.db)
+        .await?
+        .rows_affected()
+            == 1;
+        if first {
+            crate::alerts::visit_alert(&state, device.camera_id, id, reason).await;
+        }
     }
     Ok(Json(json!({ "visit_id": id })).into_response())
 }

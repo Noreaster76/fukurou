@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT v.id AS \"id!\", c.name AS camera, v.started_at, v.ended_at, v.label,\n                  v.detected_at IS NOT NULL AS \"detected!: bool\"\n           FROM visit v JOIN camera c ON c.id = v.camera_id\n           WHERE v.started_at < ? AND v.started_at >= ? AND (? = 0 OR v.detected_at IS NOT NULL)\n           ORDER BY v.started_at DESC, v.id DESC LIMIT ?",
+  "query": "SELECT v.id AS \"id!\", c.name AS camera, v.started_at, v.ended_at, v.label,\n                  v.detected_at IS NOT NULL AS \"detected!: bool\",\n                  v.night_motion_at IS NOT NULL AS \"night_motion!: bool\"\n           FROM visit v JOIN camera c ON c.id = v.camera_id\n           WHERE v.started_at < ? AND v.started_at >= ? AND (? = 0 OR v.detected_at IS NOT NULL OR v.night_motion_at IS NOT NULL)\n           ORDER BY v.started_at DESC, v.id DESC LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -63,6 +63,12 @@
         "ordinal": 5,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "night_motion!: bool",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -74,8 +80,9 @@
       false,
       true,
       true,
+      false,
       false
     ]
   },
-  "hash": "2a1de9ad1f463aa2fab79fd74991c97647cb003c92eafd51ac7de8dd1d2528a2"
+  "hash": "4bc0ea8bfb3d2c51d04b93955dbf2fb24dc413ec5460baeb1262e5126fe5ff73"
 }

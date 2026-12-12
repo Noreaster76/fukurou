@@ -124,6 +124,40 @@ impl Weather {
     }
 }
 
+/// The sun's altitude in degrees (negative: below the horizon) at `t`, seen
+/// from (lat, lon) — NOAA's approximation, good to a fraction of a degree.
+pub fn sun_altitude(lat: f64, lon: f64, t: jiff::Timestamp) -> f64 {
+    use std::f64::consts::PI;
+    let utc = t.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    let minutes = f64::from(utc.hour()) * 60.0 + f64::from(utc.minute()) + f64::from(utc.second()) / 60.0;
+    let year_days = if utc.date().in_leap_year() { 366.0 } else { 365.0 };
+    let g = 2.0 * PI / year_days * (f64::from(utc.day_of_year()) - 1.0 + (minutes / 60.0 - 12.0) / 24.0);
+    let eqtime = 229.18
+        * (0.000075 + 0.001868 * g.cos() - 0.032077 * g.sin() - 0.014615 * (2.0 * g).cos() - 0.040849 * (2.0 * g).sin());
+    let decl = 0.006918 - 0.399912 * g.cos() + 0.070257 * g.sin() - 0.006758 * (2.0 * g).cos() + 0.000907 * (2.0 * g).sin()
+        - 0.002697 * (3.0 * g).cos()
+        + 0.00148 * (3.0 * g).sin();
+    let solar_minutes = minutes + eqtime + 4.0 * lon;
+    let hour_angle = (solar_minutes / 4.0 - 180.0).to_radians();
+    let lat = lat.to_radians();
+    let cos_zenith = lat.sin() * decl.sin() + lat.cos() * decl.cos() * hour_angle.cos();
+    90.0 - cos_zenith.clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Was it dark at the camera at `t`? With a location: the sun more than 6°
+/// below the horizon (after civil dusk, before civil dawn — the camera's
+/// day/night switch happens near sunrise/sunset, safely outside). Without
+/// one: 7 PM to 6 AM in the camera's time zone.
+pub fn dark_at(latitude: Option<f64>, longitude: Option<f64>, timezone: &str, t: jiff::Timestamp) -> bool {
+    match (latitude, longitude) {
+        (Some(lat), Some(lon)) => sun_altitude(lat, lon, t) < -6.0,
+        _ => {
+            let hour = t.in_tz(timezone).map(|z| z.hour()).unwrap_or_else(|_| t.to_zoned_datetime(jiff::tz::TimeZone::UTC).hour());
+            !(6..19).contains(&hour)
+        }
+    }
+}
+
 pub async fn get(State(state): State<AppState>, auth: AuthSession, Path(camera_id): Path<i64>) -> Result<Response, AppError> {
     if auth.user().await.is_none() {
         return Ok((StatusCode::UNAUTHORIZED, Json(json!({ "error": "not signed in" }))).into_response());
@@ -252,6 +286,38 @@ pub(crate) mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         (format!("http://{addr}"), hits, down)
+    }
+
+    #[test]
+    fn the_suns_altitude_matches_known_values() {
+        let (lat, lon) = (40.78, -73.97); // Central Park
+        let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+        // Summer solstice, solar noon: 90 - 40.78 + 23.44 ≈ 72.7°.
+        let noon = sun_altitude(lat, lon, at("2026-06-21T16:57:00Z"));
+        assert!((noon - 72.7).abs() < 1.0, "{noon}");
+        // Sunrise on Dec 12 is about 7:13 AM EST: the sun near the horizon.
+        let rise = sun_altitude(lat, lon, at("2026-12-12T12:13:00Z"));
+        assert!(rise.abs() < 1.5, "{rise}");
+        // 3 AM and noon in December.
+        assert!(sun_altitude(lat, lon, at("2026-12-12T08:00:00Z")) < -40.0);
+        assert!(sun_altitude(lat, lon, at("2026-12-12T17:00:00Z")) > 20.0);
+    }
+
+    #[test]
+    fn darkness_uses_the_sun_or_falls_back_to_night_hours() {
+        let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+        let ny = "America/New_York";
+        // With a location: 5:36 AM EST in December is dark; 7:30 AM is not
+        // (civil dawn); 4:45 PM (just after sunset) isn't yet; 5:30 PM is.
+        let here = (Some(40.78), Some(-73.97));
+        assert!(dark_at(here.0, here.1, ny, at("2026-12-12T10:36:00Z")));
+        assert!(!dark_at(here.0, here.1, ny, at("2026-12-12T12:30:00Z")));
+        assert!(!dark_at(here.0, here.1, ny, at("2026-12-12T21:45:00Z")));
+        assert!(dark_at(here.0, here.1, ny, at("2026-12-12T22:30:00Z")));
+        // Without one: 7 PM – 6 AM local.
+        assert!(dark_at(None, None, ny, at("2026-12-12T10:36:00Z")), "5:36 AM");
+        assert!(!dark_at(None, None, ny, at("2026-12-12T17:00:00Z")), "noon");
+        assert!(dark_at(None, None, ny, at("2026-12-13T00:30:00Z")), "7:30 PM");
     }
 
     #[tokio::test]
