@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT latitude, longitude, timezone FROM camera WHERE id = ?",
+  "describe": {
+    "columns": [
+      {
+        "name": "latitude",
+        "ordinal": 0,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "latitude"
+          }
+        }
+      },
+      {
+        "name": "longitude",
+        "ordinal": 1,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "longitude"
+          }
+        }
+      },
+      {
+        "name": "timezone",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "camera",
+            "name": "timezone"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "29c20a5bc946e175f27ba23a061de9b13c2e3b69aca3264b368538107b2845cd"
+}

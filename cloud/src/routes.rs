@@ -1582,4 +1582,37 @@ mod tests {
         assert!(audit.0.is_some(), "who did it");
         assert_eq!(post_json(&app, delete, json!({}), Some(&boss)).await.status, StatusCode::NOT_FOUND);
     }
+
+    #[sqlx::test]
+    async fn strong_motion_after_dark_alerts_once_by_day_it_does_not(db: SqlitePool) {
+        let (app, _, token, mailer) = device_app_with_mailer(db.clone()).await;
+        sqlx::query("UPDATE camera SET latitude = 40.78, longitude = -73.97, timezone = 'America/New_York'").execute(&db).await.unwrap();
+        invite(&db, "fan@example.com", "viewer").await;
+        turn_on_email_alerts(&db, "fan@example.com").await;
+        let report = |key: &str, start: &str, strong: Option<&str>, detected: bool| {
+            json!({ "visit_key": key, "started_at": start, "strong_motion_at": strong, "detected": detected })
+        };
+        // The owl in the entrance hole at 5:36 AM (dark): alert, no detection needed.
+        device_post(&app, "/api/device/visits", &token, report("owl", "2026-12-12T10:36:04Z", None, false)).await;
+        assert_eq!(mailer.sent_count(), 0, "a visit alone doesn't alert");
+        device_post(&app, "/api/device/visits", &token, report("owl", "2026-12-12T10:36:04Z", Some("2026-12-12T10:36:19Z"), false)).await;
+        assert_eq!(mailer.sent_count(), 1);
+        assert!(mailer.last_sent().unwrap().body.starts_with("Something moved in the nest box after dark."));
+        // A later detection in the same visit: no second alert.
+        device_post(&app, "/api/device/visits", &token, report("owl", "2026-12-12T10:36:04Z", None, true)).await;
+        assert_eq!(mailer.sent_count(), 1);
+
+        // Strong motion at noon (sunbeams): no alert, and not an "animal" visit.
+        sqlx::query("UPDATE alert_pref SET last_alert_at = NULL").execute(&db).await.unwrap(); // lift the daily cap
+        device_post(&app, "/api/device/visits", &token, report("sun", "2026-12-12T17:00:00Z", Some("2026-12-12T17:00:05Z"), false)).await;
+        assert_eq!(mailer.sent_count(), 1);
+        let me = signed_in(&app, &db, "viewer@example.com", "viewer").await;
+        let animals: serde_json::Value = serde_json::from_str(&get(&app, "/api/visits?detected=1", Some(&me)).await.body).unwrap();
+        let keys: Vec<_> = animals["visits"].as_array().unwrap().iter().map(|v| v["started_at"].as_str().unwrap()).collect();
+        assert_eq!(keys, ["2026-12-12T10:36:04.000Z"], "only the night visit counts as an animal");
+        assert_eq!(animals["visits"][0]["night_motion"], true);
+
+        let bad = report("x", "2026-12-12T10:36:04Z", Some("yesterday"), false);
+        assert_eq!(device_post(&app, "/api/device/visits", &token, bad).await.0, StatusCode::BAD_REQUEST);
+    }
 }

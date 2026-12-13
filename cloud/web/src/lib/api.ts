@@ -188,8 +188,10 @@ export type Visit = {
 	started_at: string;
 	ended_at: string | null;
 	label: string | null;
-	/** Frigate detected an animal (otherwise motion only, e.g. light). */
+	/** Frigate detected an animal. */
 	detected: boolean;
+	/** Strong motion after dark: likely an animal the detector missed. */
+	night_motion: boolean;
 	media: VisitMedia[];
 };
 

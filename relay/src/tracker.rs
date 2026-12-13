@@ -56,6 +56,11 @@ pub enum Action {
     /// Frigate detected an animal during the visit (first time only): the
     /// cloud app sends alerts on this, not on motion.
     Detected { key: String, start: f64 },
+    /// The visit's first strong motion (`Settings::strong_motion`), at `at`.
+    /// The cloud app alerts on it if it was dark at the camera then — an
+    /// owl in the entrance hole at night often isn't recognized by the
+    /// detector, while light (the usual false alarm) only happens by day.
+    StrongMotion { key: String, start: f64, at: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,6 +80,9 @@ struct OpenVisit {
     /// Whether a detection has been reported for this visit.
     #[serde(default)]
     detected: bool,
+    /// Whether strong motion has been reported for this visit.
+    #[serde(default)]
+    strong_reported: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -90,6 +98,8 @@ pub struct Settings {
     pub min_motion: i64,
     /// A visit starts only with at least this much motion (or a detection).
     pub start_motion: i64,
+    /// Motion this strong is reported once per visit (night-time alerts).
+    pub strong_motion: i64,
     pub gap: f64,
 }
 
@@ -144,6 +154,7 @@ impl Tracker {
                         last_significant: seg.end_time,
                         last_still_at: at,
                         detected: false,
+                        strong_reported: false,
                     });
                 }
             }
@@ -153,6 +164,11 @@ impl Tracker {
                 if seg.objects > 0 && !open.detected {
                     open.detected = true;
                     actions.push(Action::Detected { key: open.key.clone(), start: open.start });
+                }
+                if seg.motion >= settings.strong_motion && !open.strong_reported {
+                    open.strong_reported = true;
+                    let at = (seg.start_time + seg.end_time) / 2.0;
+                    actions.push(Action::StrongMotion { key: open.key.clone(), start: open.start, at });
                 }
             }
             self.due_media(&mut actions, now);
@@ -203,7 +219,7 @@ mod tests {
     use super::*;
 
     fn settings() -> Settings {
-        Settings { camera: "owl_box".into(), min_motion: 10, start_motion: 50, gap: GAP_SECS }
+        Settings { camera: "owl_box".into(), min_motion: 10, start_motion: 50, strong_motion: 150, gap: GAP_SECS }
     }
 
     /// Back-to-back 10 s segments covering [from, to) with significant motion.
@@ -236,6 +252,7 @@ mod tests {
                 Action::DepartureClip { .. } => "departure",
                 Action::EndVisit { .. } => "end",
                 Action::Detected { .. } => "detected",
+                Action::StrongMotion { .. } => "strong",
             })
             .collect()
     }
@@ -401,5 +418,20 @@ mod tests {
         let a = t.observe(&settings(), &[seen(5000.0)], 5011.0);
         assert_eq!(kinds(&a)[..2], ["start", "still"]);
         assert_eq!(*kinds(&a).last().unwrap(), "detected");
+    }
+
+    #[test]
+    fn the_first_strong_motion_in_a_visit_is_reported_once_with_its_time() {
+        let mut t = Tracker::default();
+        let moving = |from: f64, motion: i64| Segment { start_time: from, end_time: from + 10.0, motion, objects: 0 };
+        // Faint and moderate motion: nothing to report.
+        let a = t.observe(&settings(), &[moving(1000.0, 60), moving(1010.0, 140)], 1021.0);
+        assert!(!kinds(&a).contains(&"strong"));
+        // Strong motion (an owl in the entrance hole): reported, mid-segment.
+        let a = t.observe(&settings(), &[moving(1020.0, 270)], 1031.0);
+        assert!(a.contains(&Action::StrongMotion { key: "owl_box-1000".into(), start: 1000.0, at: 1025.0 }));
+        // Only once per visit.
+        let a = t.observe(&settings(), &[moving(1030.0, 300)], 1041.0);
+        assert!(!kinds(&a).contains(&"strong"));
     }
 }

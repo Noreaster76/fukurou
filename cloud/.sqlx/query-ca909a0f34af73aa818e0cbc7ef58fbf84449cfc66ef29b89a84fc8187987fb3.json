@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT started_at FROM visit WHERE started_at >= ? AND started_at < ? AND (? = 0 OR detected_at IS NOT NULL)\n         ORDER BY started_at LIMIT ?",
+  "query": "SELECT started_at FROM visit WHERE started_at >= ? AND started_at < ? AND (? = 0 OR detected_at IS NOT NULL OR night_motion_at IS NOT NULL)\n         ORDER BY started_at LIMIT ?",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "031733be2ad0db7d3e1b9195fa9d665fd3f80287220baadcd37845019b4fc027"
+  "hash": "ca909a0f34af73aa818e0cbc7ef58fbf84449cfc66ef29b89a84fc8187987fb3"
 }

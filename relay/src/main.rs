@@ -72,6 +72,7 @@ struct Config {
     poll: Duration,
     min_motion: i64,
     start_motion: i64,
+    strong_motion: i64,
     /// Live view's ffmpeg input (RELAY_LIVE_SOURCE; "off" disables it).
     live_source: String,
     /// Watch Frigate's recordings for visits (RELAY_RECORDINGS=0 turns it off,
@@ -97,6 +98,8 @@ impl Config {
             // (insects, infrared noise) under 10.
             min_motion: std::env::var("RELAY_MIN_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(10),
             start_motion: std::env::var("RELAY_START_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(50),
+            // An owl in the entrance hole scores 250–320; night-time flicker 50–75.
+            strong_motion: std::env::var("RELAY_STRONG_MOTION").ok().and_then(|s| s.parse().ok()).unwrap_or(150),
             live_source: std::env::var("RELAY_LIVE_SOURCE").unwrap_or_else(|_| "rtsp://frigate:8554/owl_box_main".into()),
             recordings: std::env::var("RELAY_RECORDINGS").as_deref() != Ok("0"),
         })
@@ -107,14 +110,20 @@ fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs_f64()
 }
 
-/// `fukurou-relay replay <recordings.json> [min_motion] [start_motion]`:
+/// `fukurou-relay replay <recordings.json> [min_motion] [start_motion] [strong_motion]`:
 /// run the tracker over saved Frigate recordings (from
 /// `/api/<camera>/recordings?after=…&before=…`) and print the visits it would
 /// make — for tuning the motion thresholds against real footage.
 fn replay(args: &[String]) -> anyhow::Result<()> {
     let segments: Vec<tracker::Segment> = serde_json::from_str(&std::fs::read_to_string(&args[0])?)?;
     let arg = |i: usize, default: i64| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
-    let settings = Settings { camera: "replay".into(), min_motion: arg(1, 10), start_motion: arg(2, 50), gap: tracker::GAP_SECS };
+    let settings = Settings {
+        camera: "replay".into(),
+        min_motion: arg(1, 10),
+        start_motion: arg(2, 50),
+        strong_motion: arg(3, 150),
+        gap: tracker::GAP_SECS,
+    };
     let mut sorted = segments.clone();
     sorted.sort_by(|a, b| a.end_time.total_cmp(&b.end_time));
     let mut t = Tracker::default();
@@ -140,6 +149,7 @@ fn replay(args: &[String]) -> anyhow::Result<()> {
             Action::Still { .. } => stills += 1,
             Action::ArrivalClip { .. } | Action::DepartureClip { .. } => clips += 1,
             Action::Detected { .. } => detected += 1,
+            Action::StrongMotion { at, .. } => println!("  strong motion at {at:.0}"),
             Action::StartVisit { .. } => {}
         }
         if let Action::DepartureClip { from, to, .. } = a {
@@ -162,7 +172,13 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
     let frigate = Frigate::new(&config.frigate_url, &config.camera)?;
     let cloud = Cloud::new(&config.cloud_url, &config.token)?;
-    let settings = Settings { camera: config.camera.clone(), min_motion: config.min_motion, start_motion: config.start_motion, gap: tracker::GAP_SECS };
+    let settings = Settings {
+        camera: config.camera.clone(),
+        min_motion: config.min_motion,
+        start_motion: config.start_motion,
+        strong_motion: config.strong_motion,
+        gap: tracker::GAP_SECS,
+    };
 
     let mut state = State::load(&config.state_path)?;
     if state.tracker.seen_until == 0.0 {
@@ -258,8 +274,9 @@ async fn work_queue(frigate: &Frigate, cloud: &Cloud, state: &mut State, path: &
 
 async fn run(frigate: &Frigate, cloud: &Cloud, action: &Action) -> anyhow::Result<()> {
     match action {
-        Action::StartVisit { key, start } => cloud.upsert_visit(key, *start, None, None, false).await,
-        Action::Detected { key, start } => cloud.upsert_visit(key, *start, None, None, true).await,
+        Action::StartVisit { key, start } => cloud.upsert_visit(key, *start, None, None, false, None).await,
+        Action::Detected { key, start } => cloud.upsert_visit(key, *start, None, None, true, None).await,
+        Action::StrongMotion { key, start, at } => cloud.upsert_visit(key, *start, None, None, false, Some(*at)).await,
         Action::Still { key, at } => cloud.upload(key, Kind::Still, frigate.still(*at).await?, *at).await,
         Action::ArrivalClip { key, from, to } => cloud.upload(key, Kind::ArrivalClip, frigate.clip(*from, *to).await?, *from).await,
         Action::DepartureClip { key, from, to } => {
@@ -270,7 +287,7 @@ async fn run(frigate: &Frigate, cloud: &Cloud, action: &Action) -> anyhow::Resul
                 tracing::warn!(err = format!("{err:#}"), "couldn't read detection labels");
                 None
             });
-            cloud.upsert_visit(key, *start, Some(*end), label.as_deref(), false).await
+            cloud.upsert_visit(key, *start, Some(*end), label.as_deref(), false, None).await
         }
     }
 }

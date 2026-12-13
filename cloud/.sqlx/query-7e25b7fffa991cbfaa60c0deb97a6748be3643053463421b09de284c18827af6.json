@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE visit SET night_motion_at = ? WHERE id = ? AND night_motion_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "7e25b7fffa991cbfaa60c0deb97a6748be3643053463421b09de284c18827af6"
+}

@@ -228,7 +228,11 @@
 					<p class="text-muted-foreground text-sm">
 						<!-- Frigate's label is a guess from a general-purpose model, which
 						     sees an owl from above as a "cat"; say only that it saw an animal. -->
-						{v.camera} · {duration(v)} · {v.detected ? 'animal detected' : 'motion only'}
+						{v.camera} · {duration(v)} · {v.detected
+							? 'animal detected'
+							: v.night_motion
+								? 'movement after dark'
+								: 'motion only'}
 					</p>
 					{#if isAdmin}
 						<button
@@ -268,7 +272,7 @@
 								</video>
 								<figcaption class="text-muted-foreground flex items-center justify-between text-xs">
 									{clipLabel[c.kind]}
-									<span class="flex gap-1">{@render share(c, v.camera)}{@render pin(c)}</span>
+									<span class="flex gap-1">{@render pin(c)}{@render share(c, v.camera)}</span>
 								</figcaption>
 							</figure>
 						{/each}
